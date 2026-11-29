@@ -212,6 +212,7 @@ export default function CartTeamPlanner({
   schedule,
   serviceDate,
   conductorName,
+  conductorPhone,
   locations,
   slotApplications,
   cancelledApplications = [],
@@ -226,6 +227,7 @@ export default function CartTeamPlanner({
   schedule: CartSchedule;
   serviceDate: string;
   conductorName?: string;
+  conductorPhone?: string;
   locations: CartLocation[];
   slotApplications: CartApplication[];
   cancelledApplications?: CartApplication[];
@@ -658,8 +660,22 @@ export default function CartTeamPlanner({
           {formatScheduleFullTitle(schedule)}
         </div>
         {conductorName && (
-          <div style={{ marginTop: 4, fontSize: "var(--fs-small)", fontWeight: 700, color: "var(--c-primary)" }}>
-            👤 전시대 인도자: {conductorName} 형제
+          <div
+            style={{
+              marginTop: 4,
+              fontSize: "var(--fs-small)",
+              fontWeight: 700,
+              color: "var(--c-primary)",
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 6,
+            }}
+          >
+            <span>👤 전시대 인도자: {conductorName} 형제</span>
+            {conductorPhone && (
+              <span style={{ fontWeight: 600, color: "#0f766e" }}>📞 {conductorPhone}</span>
+            )}
           </div>
         )}
       </div>

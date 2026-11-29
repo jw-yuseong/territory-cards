@@ -6,16 +6,34 @@ import {
   fetchPublishers,
   removeConductor,
   removePublisher,
+  updateConductorPhone,
 } from "../api";
 import { invalidateNameCaches } from "../lists";
 import type { Conductor, Publisher } from "../types";
 import { friendlyError } from "../errors";
+
+/** '01012345678' -> '010-1234-5678' 자동 포맷팅 */
+function formatKoreanPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 11) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`;
+  }
+  if (digits.length === 10) {
+    if (digits.startsWith("02")) {
+      return `${digits.slice(0, 2)}-${digits.slice(2, 6)}-${digits.slice(6)}`;
+    }
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  return raw.trim();
+}
 
 export default function NameManager({ onBack }: { onBack: () => void }) {
   const [conductors, setConductors] = useState<Conductor[]>([]);
   const [publishers, setPublishers] = useState<Publisher[]>([]);
   const [newCond, setNewCond] = useState("");
   const [newPub, setNewPub] = useState("");
+  const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
+  const [phoneInput, setPhoneInput] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,6 +89,19 @@ export default function NameManager({ onBack }: { onBack: () => void }) {
     }, "");
   }
 
+  function savePhone(c: Conductor) {
+    const formatted = formatKoreanPhone(phoneInput);
+    run(
+      () => updateConductorPhone(c.id, formatted),
+      formatted
+        ? `'${c.name}' 인도자 전화번호가 ${formatted}(으)로 저장되었습니다.`
+        : `'${c.name}' 인도자 전화번호가 삭제되었습니다.`
+    ).then(() => {
+      setEditingPhoneId(null);
+      setPhoneInput("");
+    });
+  }
+
   return (
     <div>
       <button className="btn-line" onClick={onBack}>
@@ -96,19 +127,81 @@ export default function NameManager({ onBack }: { onBack: () => void }) {
           추가
         </button>
       </div>
-      {conductors.map((c) => (
-        <div key={c.id} className="card-item">
-          <span className="name">{c.name}</span>
-          <button
-            className="btn-line"
-            style={{ color: "var(--c-danger)", borderColor: "var(--c-danger)", flexShrink: 0 }}
-            disabled={busy}
-            onClick={() => delC(c)}
-          >
-            삭제
-          </button>
-        </div>
-      ))}
+      {conductors.map((c) => {
+        const isEditingPhone = editingPhoneId === c.id;
+        return (
+          <div key={c.id} className="card-item" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+            <div className="row-between" style={{ alignItems: "center", gap: 8 }}>
+              <div>
+                <span className="name">{c.name}</span>
+                {c.phone && (
+                  <span
+                    className="muted"
+                    style={{ marginLeft: 8, fontSize: 13, fontWeight: 600 }}
+                  >
+                    📞 {c.phone}
+                  </span>
+                )}
+              </div>
+              <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                <button
+                  className="btn-line"
+                  style={{ padding: "5px 9px", minHeight: 0, fontSize: 12 }}
+                  disabled={busy}
+                  onClick={() => {
+                    if (isEditingPhone) {
+                      setEditingPhoneId(null);
+                      setPhoneInput("");
+                    } else {
+                      setEditingPhoneId(c.id);
+                      setPhoneInput(c.phone ?? "");
+                      setError("");
+                      setMsg("");
+                    }
+                  }}
+                >
+                  {isEditingPhone ? "닫기" : c.phone ? "번호 수정" : "📞 번호"}
+                </button>
+                <button
+                  className="btn-line"
+                  style={{
+                    padding: "5px 9px",
+                    minHeight: 0,
+                    fontSize: 12,
+                    color: "var(--c-danger)",
+                    borderColor: "var(--c-danger)",
+                  }}
+                  disabled={busy}
+                  onClick={() => delC(c)}
+                >
+                  삭제
+                </button>
+              </div>
+            </div>
+            {isEditingPhone && (
+              <div className="row" style={{ gap: 6 }}>
+                <input
+                  type="tel"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && savePhone(c)}
+                  placeholder="010-1234-5678 (비우면 번호 삭제)"
+                  style={{ flex: 1 }}
+                  autoFocus
+                />
+                <button
+                  className="btn-primary"
+                  style={{ width: "auto", padding: "6px 12px", minHeight: 0, fontSize: 13 }}
+                  disabled={busy}
+                  onClick={() => savePhone(c)}
+                >
+                  저장
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
 
       <div className="section-title">전도인 ({publishers.length}명)</div>
       <div className="row" style={{ marginBottom: 8 }}>

@@ -209,10 +209,24 @@ export async function adminBulkInsert(
 export async function fetchConductors(): Promise<Conductor[]> {
   const { data, error } = await supabase
     .from("conductors")
+    .select("id, name, is_admin, is_active, phone")
+    .eq("is_active", true)
+    .order("name");
+  if (!error) return (data ?? []) as Conductor[];
+  const { data: legacy, error: legacyErr } = await supabase
+    .from("conductors")
     .select("id, name, is_admin, is_active")
     .eq("is_active", true)
     .order("name");
-  return must(data, error);
+  return must(legacy, legacyErr);
+}
+
+export async function updateConductorPhone(conductorId: string, phone: string): Promise<void> {
+  const { error } = await supabase
+    .from("conductors")
+    .update({ phone: phone.trim() })
+    .eq("id", conductorId);
+  if (error) throw new Error(error.message);
 }
 
 export async function fetchPublishers(): Promise<Publisher[]> {

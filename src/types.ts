@@ -3,6 +3,7 @@ export interface Conductor {
   name: string;
   is_admin: boolean;
   is_active: boolean;
+  phone?: string;
 }
 
 export interface Publisher {

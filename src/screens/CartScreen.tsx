@@ -9,6 +9,7 @@ import {
   fetchCartSchedules,
   fetchCartSlotConductors,
   fetchCartTeamPlans,
+  fetchConductors,
 } from "../api";
 import type {
   CartApplication,
@@ -18,6 +19,7 @@ import type {
   CartSchedule,
   CartSlotConductor,
   CartTeamPlan,
+  Conductor,
 } from "../types";
 import { friendlyError } from "../errors";
 import { isAuthTokenError, tryRecoverSession } from "../supabase";
@@ -237,6 +239,8 @@ export default function CartScreen({
   const [teamPlans, setTeamPlans] = useState<CartTeamPlan[]>([]);
   const [extraTeamPlans, setExtraTeamPlans] = useState<CartExtraTeamPlan[]>([]);
   const [slotConductors, setSlotConductors] = useState<CartSlotConductor[]>([]);
+  const [conductors, setConductors] = useState<Conductor[]>([]);
+  const [callConfirm, setCallConfirm] = useState<{ name: string; phone: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -293,7 +297,7 @@ export default function CartScreen({
 
   async function loadAll(retried = false) {
     try {
-      const [sc, locs, ps, apps, plans, extraPlans, conds] = await Promise.all([
+      const [sc, locs, ps, apps, plans, extraPlans, conds, congConds] = await Promise.all([
         fetchCartSchedules(),
         fetchCartLocations(),
         fetchCartPublishers(),
@@ -301,6 +305,7 @@ export default function CartScreen({
         fetchCartTeamPlans(queryRange.threeMonthsAgoYmd, queryRange.endYmd),
         fetchCartExtraTeamPlans(queryRange.startYmd, queryRange.endYmd),
         fetchCartSlotConductors(queryRange.startYmd, queryRange.endYmd),
+        fetchConductors().catch(() => []),
       ]);
       setSchedules(sc);
       setLocations(locs);
@@ -309,6 +314,7 @@ export default function CartScreen({
       setTeamPlans(plans);
       setExtraTeamPlans(extraPlans);
       setSlotConductors(conds);
+      setConductors(congConds);
       setError("");
     } catch (e) {
       if (!retried && isAuthTokenError(e)) {
@@ -341,6 +347,19 @@ export default function CartScreen({
     }
     return map;
   }, [slotConductors]);
+
+  /** 인도자 형제 이름 -> 등록된 전화번호 매핑 */
+  const phoneByConductorName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of conductors) {
+      const name = c.name.trim();
+      const phone = (c.phone ?? "").trim();
+      if (name && phone) {
+        map.set(name, phone);
+      }
+    }
+    return map;
+  }, [conductors]);
 
   useEffect(() => {
     loadAll();
@@ -758,6 +777,67 @@ export default function CartScreen({
     </div>
   );
 
+  // 인도자 전화 걸기 2단계 확인 팝업 (잘못 눌러 바로 전화되는 것 방지)
+  const callConfirmModal = callConfirm && (
+    <div className="modal-back" onClick={() => setCallConfirm(null)}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ marginBottom: 6 }}>📞 {callConfirm.name} 형제</h3>
+        <div
+          style={{
+            fontSize: 20,
+            fontWeight: 700,
+            color: "var(--c-primary)",
+            marginBottom: 14,
+            letterSpacing: "0.02em",
+          }}
+        >
+          {callConfirm.phone}
+        </div>
+        <div className="muted" style={{ fontSize: "var(--fs-small)", marginBottom: 14 }}>
+          아래 <b>전화 걸기</b> 버튼을 눌러야 통화가 연결됩니다.
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <a
+            href={`tel:${callConfirm.phone.replace(/[^0-9+]/g, "")}`}
+            className="btn-primary"
+            style={{
+              display: "block",
+              textAlign: "center",
+              textDecoration: "none",
+              boxSizing: "border-box",
+            }}
+            onClick={() => setCallConfirm(null)}
+          >
+            📞 {callConfirm.name} 형제에게 전화 걸기
+          </a>
+          <button
+            type="button"
+            className="btn-line"
+            onClick={async () => {
+              const target = callConfirm;
+              setCallConfirm(null);
+              try {
+                await navigator.clipboard.writeText(target.phone);
+                setMsg(`📋 ${target.name} 형제 전화번호(${target.phone})가 복사되었습니다.`);
+              } catch {
+                window.prompt("전화번호를 복사하세요:", target.phone);
+              }
+            }}
+          >
+            📋 번호 복사
+          </button>
+          <button
+            type="button"
+            className="choice-btn"
+            onClick={() => setCallConfirm(null)}
+          >
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   // 2) 일정을 선택했을 때: 인도자 조 편성 화면('plan') 또는 전시대 신청 화면('apply')
   if (selectedSchedule) {
     const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, now);
@@ -774,12 +854,15 @@ export default function CartScreen({
     );
 
     if (canPlanTeams && detailMode === "plan") {
+      const condName = conductorBySlot.get(`${selectedSchedule.id}:${serviceDate}`);
+      const condPhone = condName ? phoneByConductorName.get(condName.trim()) : undefined;
       return (
         <CartTeamPlanner
           key={`${selectedSchedule.id}-${serviceDate}`}
           schedule={selectedSchedule}
           serviceDate={serviceDate}
-          conductorName={conductorBySlot.get(`${selectedSchedule.id}:${serviceDate}`)}
+          conductorName={condName}
+          conductorPhone={condPhone}
           locations={locations}
           slotApplications={activeSlotApps}
           cancelledApplications={cancelledSlotApps}
@@ -835,18 +918,49 @@ export default function CartScreen({
           <div style={{ fontWeight: 700, fontSize: "var(--fs-lg)", marginBottom: 6 }}>
             {formatScheduleFullTitle(selectedSchedule)}
           </div>
-          {conductorBySlot.get(`${selectedSchedule.id}:${serviceDate}`) && (
-            <div
-              style={{
-                fontSize: "var(--fs-small)",
-                fontWeight: 700,
-                color: "#0f766e",
-                marginBottom: 6,
-              }}
-            >
-              👤 전시대 인도자: {conductorBySlot.get(`${selectedSchedule.id}:${serviceDate}`)} 형제
-            </div>
-          )}
+          {(() => {
+            const condName = conductorBySlot.get(`${selectedSchedule.id}:${serviceDate}`);
+            if (!condName) return null;
+            const condPhone = phoneByConductorName.get(condName.trim());
+            return (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  fontSize: "var(--fs-small)",
+                  fontWeight: 700,
+                  color: "#0f766e",
+                  marginBottom: 6,
+                }}
+              >
+                <span>👤 전시대 인도자: {condName} 형제</span>
+                {condPhone && (
+                  <button
+                    type="button"
+                    onClick={() => setCallConfirm({ name: condName, phone: condPhone })}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 3,
+                      padding: "2px 8px",
+                      minHeight: 0,
+                      borderRadius: 999,
+                      border: "1px solid #99f6e4",
+                      background: "#f0fdfa",
+                      color: "#0f766e",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    📞 {condPhone}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           <div className="muted" style={{ fontSize: "var(--fs-small)" }}>
             {canPlanTeams
               ? `인도자 권한: 봉사 종료(${selectedSchedule.end_time})까지 전도인 추가 신청 및 취소 가능`
@@ -1138,6 +1252,7 @@ export default function CartScreen({
         )}
 
         {popupModal}
+        {callConfirmModal}
         {cancelConfirmModal}
       </div>
     );
@@ -1308,19 +1423,53 @@ export default function CartScreen({
                   </div>
                 ) : (
                   <>
-                    {/* 해당 날짜·시간대의 전시대 인도자 형제 표시 */}
-                    {conductorBySlot.get(`${s.id}:${serviceDate}`) && (
-                      <div
-                        style={{
-                          fontSize: "var(--fs-small)",
-                          fontWeight: 700,
-                          color: "#0f766e",
-                          marginBottom: 6,
-                        }}
-                      >
-                        👤 인도자: {conductorBySlot.get(`${s.id}:${serviceDate}`)} 형제
-                      </div>
-                    )}
+                    {/* 해당 날짜·시간대의 전시대 인도자 형제 및 전화번호 가로 표시 */}
+                    {(() => {
+                      const condName = conductorBySlot.get(`${s.id}:${serviceDate}`);
+                      if (!condName) return null;
+                      const condPhone = phoneByConductorName.get(condName.trim());
+                      return (
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 6,
+                            fontSize: "var(--fs-small)",
+                            fontWeight: 700,
+                            color: "#0f766e",
+                            marginBottom: 6,
+                          }}
+                        >
+                          <span>👤 인도자: {condName} 형제</span>
+                          {condPhone && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCallConfirm({ name: condName, phone: condPhone });
+                              }}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 3,
+                                padding: "2px 8px",
+                                minHeight: 0,
+                                borderRadius: 999,
+                                border: "1px solid #99f6e4",
+                                background: "#f0fdfa",
+                                color: "#0f766e",
+                                fontSize: 12,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              📞 {condPhone}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* 이미 신청한 사람들 이름 작게 표시 */}
                     <div
@@ -1437,6 +1586,7 @@ export default function CartScreen({
       )}
 
       {popupModal}
+      {callConfirmModal}
     </div>
   );
 }
