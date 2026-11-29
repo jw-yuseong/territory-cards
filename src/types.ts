@@ -250,3 +250,16 @@ export interface FieldServiceConductor {
   special_label: string;
   updated_at: string;
 }
+
+export type CartExtraPlanType = "house_to_house" | "informal";
+
+/** 전시대 신청자 중 호별 봉사 / 비공식 증거 조 편성 */
+export interface CartExtraTeamPlan {
+  id: string;
+  schedule_id: string | null;
+  service_date: string; // 'YYYY-MM-DD'
+  plan_type: CartExtraPlanType;
+  team_count: number; // 1 ~ 4
+  teams: string[][];
+  updated_at: string;
+}

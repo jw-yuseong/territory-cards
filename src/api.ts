@@ -1534,7 +1534,12 @@ export async function deleteCartTeamPlan(
 
 // ---- 날짜·시간대별 전시대 인도자 (CartSlotConductor) ----
 
-import type { CartSlotConductor, FieldServiceConductor } from "./types";
+import type {
+  CartExtraPlanType,
+  CartExtraTeamPlan,
+  CartSlotConductor,
+  FieldServiceConductor,
+} from "./types";
 
 export async function fetchCartSlotConductors(
   startDate: string,
@@ -1758,4 +1763,55 @@ export async function deletePastFieldServiceConductors(todayYmd: string): Promis
   if (error) {
     console.warn("deletePastFieldServiceConductors failed:", error);
   }
+}
+
+// ---- 전시대 신청자 중 호별 봉사 / 비공식 증거 조 편성 ----
+
+export async function fetchCartExtraTeamPlans(
+  startDate: string,
+  endDate: string
+): Promise<CartExtraTeamPlan[]> {
+  const { data, error } = await supabase
+    .from("cart_extra_team_plans")
+    .select("id, schedule_id, service_date, plan_type, team_count, teams, updated_at")
+    .gte("service_date", startDate)
+    .lte("service_date", endDate);
+  if (error) {
+    console.warn("fetchCartExtraTeamPlans failed (patch26 may not be applied yet):", error);
+    return [];
+  }
+  return (data ?? []) as CartExtraTeamPlan[];
+}
+
+export async function upsertCartExtraTeamPlan(
+  scheduleId: string,
+  serviceDate: string,
+  planType: CartExtraPlanType,
+  teamCount: number,
+  teams: string[][]
+): Promise<void> {
+  const { error } = await supabase.from("cart_extra_team_plans").upsert(
+    {
+      schedule_id: scheduleId,
+      service_date: serviceDate,
+      plan_type: planType,
+      team_count: teamCount,
+      teams,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "schedule_id,service_date,plan_type" }
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteCartExtraTeamPlan(
+  scheduleId: string,
+  serviceDate: string,
+  planType: CartExtraPlanType
+): Promise<void> {
+  const { error } = await supabase
+    .from("cart_extra_team_plans")
+    .delete()
+    .match({ schedule_id: scheduleId, service_date: serviceDate, plan_type: planType });
+  if (error) throw new Error(error.message);
 }

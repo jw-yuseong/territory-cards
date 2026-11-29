@@ -3,6 +3,7 @@ import {
   applyCartSlot,
   cancelCartSlot,
   fetchCartApplications,
+  fetchCartExtraTeamPlans,
   fetchCartLocations,
   fetchCartPublishers,
   fetchCartSchedules,
@@ -11,6 +12,7 @@ import {
 } from "../api";
 import type {
   CartApplication,
+  CartExtraTeamPlan,
   CartLocation,
   CartPublisher,
   CartSchedule,
@@ -21,7 +23,7 @@ import { friendlyError } from "../errors";
 import { isAuthTokenError, tryRecoverSession } from "../supabase";
 import { matchName } from "../chosung";
 import CartAdmin, { DAY_NAMES, formatScheduleFullTitle } from "./CartAdmin";
-import CartTeamPlanner, { buildTeamSummaryText } from "./CartTeamPlanner";
+import CartTeamPlanner, { buildTeamSummaryText, EXTRA_PLAN_SECTIONS } from "./CartTeamPlanner";
 
 /** Date -> 'YYYY-MM-DD' */
 function fmtYmd(d: Date): string {
@@ -233,6 +235,7 @@ export default function CartScreen({
   const [publishers, setPublishers] = useState<CartPublisher[]>([]);
   const [applications, setApplications] = useState<CartApplication[]>([]);
   const [teamPlans, setTeamPlans] = useState<CartTeamPlan[]>([]);
+  const [extraTeamPlans, setExtraTeamPlans] = useState<CartExtraTeamPlan[]>([]);
   const [slotConductors, setSlotConductors] = useState<CartSlotConductor[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -290,12 +293,13 @@ export default function CartScreen({
 
   async function loadAll(retried = false) {
     try {
-      const [sc, locs, ps, apps, plans, conds] = await Promise.all([
+      const [sc, locs, ps, apps, plans, extraPlans, conds] = await Promise.all([
         fetchCartSchedules(),
         fetchCartLocations(),
         fetchCartPublishers(),
         fetchCartApplications(queryRange.startYmd, queryRange.endYmd),
         fetchCartTeamPlans(queryRange.threeMonthsAgoYmd, queryRange.endYmd),
+        fetchCartExtraTeamPlans(queryRange.startYmd, queryRange.endYmd),
         fetchCartSlotConductors(queryRange.startYmd, queryRange.endYmd),
       ]);
       setSchedules(sc);
@@ -303,6 +307,7 @@ export default function CartScreen({
       setPublishers(ps);
       setApplications(apps);
       setTeamPlans(plans);
+      setExtraTeamPlans(extraPlans);
       setSlotConductors(conds);
       setError("");
     } catch (e) {
@@ -542,9 +547,9 @@ export default function CartScreen({
     return publishers.filter((p) => matchName(p.name, q));
   }, [publishers, searchPub]);
 
-  /** 특정 일정에 편성된 장소별 조 요약 배열 생성 */
+  /** 특정 일정에 편성된 장소별 + 호별·비공식 조 요약 배열 생성 */
   function getFormattedPlansForSlot(scheduleId: string, serviceDate: string) {
-    const list: { locName: string; teamCount: number; teamLines: string[] }[] = [];
+    const list: { locName: string; teamCount: number; teamLines: string[]; accent: string }[] = [];
     for (const loc of locations) {
       const plan = teamPlans.find(
         (p) =>
@@ -561,7 +566,36 @@ export default function CartScreen({
         }
       });
       if (lines.length > 0) {
-        list.push({ locName: loc.name, teamCount: plan.team_count, teamLines: lines });
+        list.push({
+          locName: loc.name,
+          teamCount: plan.team_count,
+          teamLines: lines,
+          accent: "#15803d",
+        });
+      }
+    }
+    for (const sec of EXTRA_PLAN_SECTIONS) {
+      const extra = extraTeamPlans.find(
+        (p) =>
+          p.schedule_id === scheduleId &&
+          p.service_date === serviceDate &&
+          p.plan_type === sec.type
+      );
+      if (!extra) continue;
+      const lines: string[] = [];
+      (extra.teams ?? []).slice(0, extra.team_count).forEach((members, idx) => {
+        const valid = members.map((m) => m.trim()).filter(Boolean);
+        if (valid.length > 0) {
+          lines.push(`${idx + 1}조: ${valid.join(", ")}`);
+        }
+      });
+      if (lines.length > 0) {
+        list.push({
+          locName: `${sec.icon} ${sec.title}`,
+          teamCount: extra.team_count,
+          teamLines: lines,
+          accent: sec.accent,
+        });
       }
     }
     return list;
@@ -571,7 +605,10 @@ export default function CartScreen({
     const slotPlans = teamPlans.filter(
       (p) => p.schedule_id === s.id && p.service_date === serviceDate
     );
-    const text = buildTeamSummaryText(s, serviceDate, locations, slotPlans);
+    const slotExtraPlans = extraTeamPlans.filter(
+      (p) => p.schedule_id === s.id && p.service_date === serviceDate
+    );
+    const text = buildTeamSummaryText(s, serviceDate, locations, slotPlans, slotExtraPlans);
     try {
       await navigator.clipboard.writeText(text);
       setMsg("📋 조 편성 내역이 복사되었습니다. 카카오톡 등에 붙여넣기 하세요.");
@@ -732,6 +769,9 @@ export default function CartScreen({
     const slotPlans = teamPlans.filter(
       (p) => p.schedule_id === selectedSchedule.id && p.service_date === serviceDate
     );
+    const slotExtraPlans = extraTeamPlans.filter(
+      (p) => p.schedule_id === selectedSchedule.id && p.service_date === serviceDate
+    );
 
     if (canPlanTeams && detailMode === "plan") {
       return (
@@ -744,6 +784,7 @@ export default function CartScreen({
           slotApplications={activeSlotApps}
           cancelledApplications={cancelledSlotApps}
           existingPlans={slotPlans}
+          existingExtraPlans={slotExtraPlans}
           allRecentPlans={teamPlans}
           threeMonthsAgoYmd={queryRange.threeMonthsAgoYmd}
           onBack={closeDetail}
@@ -850,10 +891,10 @@ export default function CartScreen({
             </div>
             {formattedPlans.map((fp, i) => (
               <div key={i} style={{ fontSize: "var(--fs-small)", marginTop: i > 0 ? 6 : 0 }}>
-                <div style={{ fontWeight: 700, color: "#15803d" }}>
+                <div style={{ fontWeight: 700, color: fp.accent }}>
                   • {fp.locName} ({fp.teamCount}조)
                 </div>
-                <div style={{ paddingLeft: 10, color: "#166534" }}>
+                <div style={{ paddingLeft: 10, color: "#334155" }}>
                   {fp.teamLines.join(" / ")}
                 </div>
               </div>
@@ -1382,7 +1423,7 @@ export default function CartScreen({
                   </div>
                   {formattedPlans.map((fp, idx) => (
                     <div key={idx} style={{ marginTop: 4 }}>
-                      <span style={{ fontWeight: 700, color: "#15803d" }}>
+                      <span style={{ fontWeight: 700, color: fp.accent }}>
                         [{fp.locName}]
                       </span>{" "}
                       <span style={{ color: "#334155" }}>{fp.teamLines.join(" / ")}</span>
