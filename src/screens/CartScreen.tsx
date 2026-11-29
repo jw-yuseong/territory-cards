@@ -260,6 +260,8 @@ export default function CartScreen({
   const [cancelStep, setCancelStep] = useState<1 | 2>(1);
   const [cancelReasonChoice, setCancelReasonChoice] = useState<string>(CANCEL_REASON_PRESETS[0]);
   const [cancelReasonCustom, setCancelReasonCustom] = useState<string>("");
+  // 취소 후 재신청 확인 팝업 모달 대상
+  const [confirmRestoreApp, setConfirmRestoreApp] = useState<CartApplication | null>(null);
 
   // 신청 화면에서 전도인 검색 및 선택 상태
   const [searchPub, setSearchPub] = useState("");
@@ -470,6 +472,19 @@ export default function CartScreen({
       return;
     }
 
+    // 이미 취소된 전도인이 하단 버튼으로 재신청하려는 경우 확인 팝업을 먼저 띄움
+    const existingCancelled = applications.find(
+      (a) =>
+        a.schedule_id === selectedSchedule.id &&
+        a.service_date === serviceDate &&
+        a.publisher_id === selectedPubId &&
+        a.is_cancelled
+    );
+    if (existingCancelled) {
+      setConfirmRestoreApp(existingCancelled);
+      return;
+    }
+
     setBusy(true);
     setError("");
     setMsg("");
@@ -532,7 +547,7 @@ export default function CartScreen({
     setBusy(false);
   }
 
-  async function handleRestoreCancelled(app: CartApplication) {
+  function handleRestoreCancelled(app: CartApplication) {
     if (!selectedSchedule) return;
     const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, new Date());
     const curNow = new Date();
@@ -546,11 +561,20 @@ export default function CartScreen({
       setError("이미 종료된 전시대 봉사 시간입니다.");
       return;
     }
+    setConfirmRestoreApp(app);
+  }
+
+  async function executeRestoreCancelled() {
+    if (!selectedSchedule || !confirmRestoreApp) return;
+    const app = confirmRestoreApp;
+    const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, new Date());
+    setConfirmRestoreApp(null);
     setBusy(true);
     setError("");
     setMsg("");
     try {
       await applyCartSlot(selectedSchedule.id, serviceDate, app.publisher_id);
+      localStorage.setItem("lastCartPublisherId", app.publisher_id);
       setMsg(`'${app.publisher_name}' 전도인의 전시대 신청이 다시 복구되었습니다.`);
       const apps = await fetchCartApplications(queryRange.startYmd, queryRange.endYmd);
       setApplications(apps);
@@ -773,6 +797,62 @@ export default function CartScreen({
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+
+  // 취소 후 재신청 확인 팝업 모달 (실수로 재신청하는 것 방지)
+  const restoreConfirmModal = confirmRestoreApp && selectedSchedule && (
+    <div className="modal-back" onClick={() => setConfirmRestoreApp(null)}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3>🔄 전시대 재신청 확인</h3>
+        <div style={{ marginBottom: 12, lineHeight: 1.6 }}>
+          <strong style={{ color: "var(--c-primary)", fontSize: "var(--fs-lg)" }}>
+            {confirmRestoreApp.publisher_name}
+          </strong>{" "}
+          전도인의 취소된 전시대 신청을 정말 다시 복구(재신청)하시겠습니까?
+        </div>
+        <div
+          className="muted"
+          style={{
+            fontSize: "var(--fs-small)",
+            marginBottom: 14,
+            padding: "8px 10px",
+            background: "var(--c-surface)",
+            borderRadius: 8,
+            lineHeight: 1.5,
+          }}
+        >
+          <div>
+            📌 일정: {fmtMonthDay(selectedServiceDate || getUpcomingServiceDate(selectedSchedule, now))}{" "}
+            {formatScheduleFullTitle(selectedSchedule)}
+          </div>
+          {confirmRestoreApp.cancel_reason && (
+            <div style={{ marginTop: 2 }}>
+              이전 취소 사유: <b>{confirmRestoreApp.cancel_reason}</b>
+            </div>
+          )}
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ flex: 1 }}
+            disabled={busy}
+            onClick={executeRestoreCancelled}
+          >
+            네, 재신청합니다
+          </button>
+          <button
+            type="button"
+            className="btn-line"
+            style={{ flex: 1 }}
+            disabled={busy}
+            onClick={() => setConfirmRestoreApp(null)}
+          >
+            아니요 (취소 유지)
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1253,6 +1333,7 @@ export default function CartScreen({
 
         {popupModal}
         {callConfirmModal}
+        {restoreConfirmModal}
         {cancelConfirmModal}
       </div>
     );
