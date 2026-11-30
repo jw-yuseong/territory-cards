@@ -8,14 +8,28 @@ function savedPwKey(id: string) {
   return "savedPw_" + id;
 }
 
+/** 기존 '봉사자' 아이디로 저장해둔 비밀번호가 있으면 '호별봉사'에서도 자동 이어받기 */
+function getSavedPw(id: string): string | null {
+  const direct = localStorage.getItem(savedPwKey(id));
+  if (direct !== null) return direct;
+  if (id === "호별봉사") {
+    return localStorage.getItem(savedPwKey("봉사자"));
+  }
+  return null;
+}
+
 export default function Login() {
   const [loginId, setLoginId] = useState(() => {
-    const last = localStorage.getItem("lastLoginId");
+    const rawLast = localStorage.getItem("lastLoginId");
+    const last = rawLast === "봉사자" ? "호별봉사" : rawLast;
     return last && IDS.includes(last) ? last : IDS[0];
   });
-  const [password, setPassword] = useState(
-    () => localStorage.getItem(savedPwKey(localStorage.getItem("lastLoginId") ?? IDS[0])) ?? ""
-  );
+  const [password, setPassword] = useState(() => {
+    const rawLast = localStorage.getItem("lastLoginId");
+    const last = rawLast === "봉사자" ? "호별봉사" : rawLast;
+    const initialId = last && IDS.includes(last) ? last : IDS[0];
+    return getSavedPw(initialId) ?? "";
+  });
   const [savePw, setSavePw] = useState(() => password !== "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,7 +37,7 @@ export default function Login() {
   function selectId(id: string) {
     setLoginId(id);
     // 이 아이디로 저장해둔 비밀번호가 있으면 자동으로 채움
-    const saved = localStorage.getItem(savedPwKey(id));
+    const saved = getSavedPw(id);
     setPassword(saved ?? "");
     setSavePw(saved !== null);
     setError("");

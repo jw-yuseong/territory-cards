@@ -36,10 +36,13 @@ export async function tryRecoverSession(): Promise<boolean> {
     }
 
     try {
-      const lastId = localStorage.getItem("lastLoginId");
-      if (!lastId) return false;
+      const rawLastId = localStorage.getItem("lastLoginId");
+      if (!rawLastId) return false;
+      const lastId = rawLastId === "봉사자" ? "호별봉사" : rawLastId;
       const email = ID_TO_EMAIL[lastId];
-      const savedPw = localStorage.getItem("savedPw_" + lastId);
+      const savedPw =
+        localStorage.getItem("savedPw_" + lastId) ??
+        (lastId === "호별봉사" ? localStorage.getItem("savedPw_봉사자") : null);
       if (!email || !savedPw) return false;
 
       const { data, error } = await supabase.auth.signInWithPassword({

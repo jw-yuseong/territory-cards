@@ -13,7 +13,7 @@ export const CONFIG_OK = SUPABASE_URL.startsWith("https://");
 // 사용자는 한글 아이디로 로그인하고, 내부적으로 이메일 계정을 사용한다.
 // ----------------------------------------------------------------------------
 export const ID_TO_EMAIL: Record<string, string> = {
-  봉사자: "user@jw.org",
+  호별봉사: "user@jw.org",
   봉사인도자: "conductor@jw.org",
   구역관리자: "jwyuseong99@gmail.com",
   전시대: "cart@jw.org",
