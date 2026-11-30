@@ -14,9 +14,9 @@ export const CONFIG_OK = SUPABASE_URL.startsWith("https://");
 // ----------------------------------------------------------------------------
 export const ID_TO_EMAIL: Record<string, string> = {
   호별봉사: "user@jw.org",
+  전시대: "cart@jw.org",
   봉사인도자: "conductor@jw.org",
   구역관리자: "jwyuseong99@gmail.com",
-  전시대: "cart@jw.org",
 };
 
 export type Role = "publisher" | "conductor" | "admin" | "cart";
