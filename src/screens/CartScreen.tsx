@@ -26,6 +26,7 @@ import { isAuthTokenError, tryRecoverSession } from "../supabase";
 import { matchName } from "../chosung";
 import CartAdmin, { DAY_NAMES, formatScheduleFullTitle } from "./CartAdmin";
 import CartTeamPlanner, { buildTeamSummaryText, EXTRA_PLAN_SECTIONS } from "./CartTeamPlanner";
+import cartStandImg from "../assets/cart-stand.jpg";
 
 /** Date -> 'YYYY-MM-DD' */
 function fmtYmd(d: Date): string {
@@ -1350,8 +1351,24 @@ export default function CartScreen({
           marginBottom: 8,
         }}
       >
-        <h2 className="section-title" style={{ margin: 0 }}>
-          🛒 전시대 신청 ({fmtMonthDay(queryRange.todayYmd)} ~ {fmtMonthDay(queryRange.weekEndYmd)})
+        <h2
+          className="section-title"
+          style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}
+        >
+          <img
+            src={cartStandImg}
+            alt="전시대"
+            style={{
+              height: 36,
+              width: "auto",
+              objectFit: "contain",
+              mixBlendMode: "multiply",
+              flexShrink: 0,
+            }}
+          />
+          <span>
+            전시대 신청 ({fmtMonthDay(queryRange.todayYmd)} ~ {fmtMonthDay(queryRange.weekEndYmd)})
+          </span>
         </h2>
         {isAdmin && (
           <button
