@@ -1816,6 +1816,48 @@ const SLOT_CANCEL_REASON_PRESETS = [
                         ? `🚨 취소 사유: ${closureReason}`
                         : `${closureReason}으로 인해 이 시간대는 전시대 봉사가 없습니다.`}
                     </div>
+
+                    {/* 전시대 취소 시에도 신청자 명단은 그대로 표시 */}
+                    {isUrgentCancelled && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          fontSize: "var(--fs-small)",
+                          color: slotApps.length > 0 ? "#374151" : "var(--c-muted)",
+                          fontWeight: slotApps.length > 0 ? 600 : 400,
+                        }}
+                      >
+                        {slotApps.length > 0 ? (
+                          <>
+                            신청자 ({slotApps.length}명):{" "}
+                            {slotApps.map((a, idx) => {
+                              const cnt = threeMonthParticipationCounts.get(a.publisher_name.trim()) ?? 0;
+                              return (
+                                <span key={a.id}>
+                                  {idx > 0 ? ", " : ""}
+                                  {a.publisher_name}
+                                  {canPlanTeams && (
+                                    <span
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 400,
+                                        color: "var(--c-muted)",
+                                        marginLeft: 2,
+                                      }}
+                                    >
+                                      ({cnt}회)
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </>
+                        ) : (
+                          "신청자 없음"
+                        )}
+                      </div>
+                    )}
+
                     {canPlanTeams && isUrgentCancelled && (
                       <button
                         type="button"
