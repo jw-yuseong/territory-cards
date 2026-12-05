@@ -223,6 +223,7 @@ export default function CartTeamPlanner({
   onBack,
   onReload,
   onSwitchToApplyView,
+  onRequestCancelSlot,
 }: {
   schedule: CartSchedule;
   serviceDate: string;
@@ -238,6 +239,7 @@ export default function CartTeamPlanner({
   onBack: () => void;
   onReload: () => Promise<void>;
   onSwitchToApplyView: () => void;
+  onRequestCancelSlot?: () => void;
 }) {
   const [draftByLoc, setDraftByLoc] = useState<Record<string, LocationDraft>>(() =>
     buildInitialDraftByLoc(locations, existingPlans, schedule.id, serviceDate)
@@ -642,13 +644,31 @@ export default function CartTeamPlanner({
         <button className="btn-line" onClick={onBack}>
           ← 전시대 목록으로
         </button>
-        <button
-          className="btn-line"
-          style={{ fontSize: "var(--fs-small)", padding: "6px 12px" }}
-          onClick={onSwitchToApplyView}
-        >
-          🙋 신청자 추가/취소 화면
-        </button>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {onRequestCancelSlot && (
+            <button
+              className="btn-line"
+              style={{
+                fontSize: "var(--fs-small)",
+                padding: "6px 10px",
+                color: "#b91c1c",
+                borderColor: "#fca5a5",
+                background: "#fef2f2",
+                fontWeight: 700,
+              }}
+              onClick={onRequestCancelSlot}
+            >
+              🚫 전시대 취소
+            </button>
+          )}
+          <button
+            className="btn-line"
+            style={{ fontSize: "var(--fs-small)", padding: "6px 12px" }}
+            onClick={onSwitchToApplyView}
+          >
+            🙋 신청자 추가/취소 화면
+          </button>
+        </div>
       </div>
 
       {/* 상단 일정 제목 */}

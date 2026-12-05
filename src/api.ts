@@ -1606,14 +1606,31 @@ export async function upsertCartSlotConductor(
   if (error) throw new Error(error.message);
 }
 
-/** 특정 날짜·시간대 전시대 휴무 지정/해제 (예: 상가봉사 주간) */
+/** 특정 날짜·시간대 전시대 휴무/취소 지정 및 해제 (기존 인도자 이름 보존 가능) */
 export async function setCartSlotClosed(
   scheduleId: string,
   serviceDate: string,
   isClosed: boolean,
-  closureReason = "상가봉사 주간"
+  closureReason = "상가봉사 주간",
+  preserveConductorName?: string
 ): Promise<void> {
+  const keptName = (preserveConductorName ?? "").trim();
   if (!isClosed) {
+    if (keptName) {
+      const { error } = await supabase.from("cart_slot_conductors").upsert(
+        {
+          schedule_id: scheduleId,
+          service_date: serviceDate,
+          conductor_name: keptName,
+          is_closed: false,
+          closure_reason: "",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "schedule_id,service_date" }
+      );
+      if (error) throw new Error(error.message);
+      return;
+    }
     await deleteCartSlotConductor(scheduleId, serviceDate);
     return;
   }
@@ -1621,7 +1638,7 @@ export async function setCartSlotClosed(
     {
       schedule_id: scheduleId,
       service_date: serviceDate,
-      conductor_name: "",
+      conductor_name: keptName,
       is_closed: true,
       closure_reason: closureReason.trim() || "전시대 휴무",
       updated_at: new Date().toISOString(),

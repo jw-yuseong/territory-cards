@@ -10,6 +10,7 @@ import {
   fetchCartSlotConductors,
   fetchCartTeamPlans,
   fetchConductors,
+  setCartSlotClosed,
 } from "../api";
 import type {
   CartApplication,
@@ -263,6 +264,13 @@ export default function CartScreen({
   const [cancelReasonCustom, setCancelReasonCustom] = useState<string>("");
   // 취소 후 재신청 확인 팝업 모달 대상
   const [confirmRestoreApp, setConfirmRestoreApp] = useState<CartApplication | null>(null);
+  // 봉사인도자 전용: 전시대 봉사 자체 취소(우천·기상 악화·강추위 등) 모달 상태
+  const [cancelSlotTarget, setCancelSlotTarget] = useState<{
+    schedule: CartSchedule;
+    serviceDate: string;
+  } | null>(null);
+  const [slotCancelPreset, setSlotCancelPreset] = useState<string>("🌧️ 우천으로 인한 취소");
+  const [slotCancelCustom, setSlotCancelCustom] = useState<string>("");
 
   // 신청 화면에서 전도인 검색 및 선택 상태
   const [searchPub, setSearchPub] = useState("");
@@ -858,6 +866,70 @@ export default function CartScreen({
     </div>
   );
 
+const SLOT_CANCEL_REASON_PRESETS = [
+  "🌧️ 우천으로 인한 취소",
+  "⛈️ 기상 악화로 인한 취소",
+  "🥶 강추위(한파)로 인한 취소",
+  "☀️ 폭염으로 인한 취소",
+  "😷 미세먼지·황사로 인한 취소",
+];
+
+  function openCancelSlotModal(schedule: CartSchedule, serviceDate: string) {
+    setSlotCancelPreset(SLOT_CANCEL_REASON_PRESETS[0]);
+    setSlotCancelCustom("");
+    setCancelSlotTarget({ schedule, serviceDate });
+  }
+
+  async function executeCancelCartSlot() {
+    if (!cancelSlotTarget) return;
+    const finalReason =
+      slotCancelPreset === "custom" ? slotCancelCustom.trim() : slotCancelPreset;
+    if (!finalReason) {
+      setError("전시대 취소 사유를 입력해 주세요.");
+      return;
+    }
+    const { schedule, serviceDate } = cancelSlotTarget;
+    const existingName = slotInfoByKey.get(`${schedule.id}:${serviceDate}`)?.conductor_name ?? "";
+    setCancelSlotTarget(null);
+    setBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      await setCartSlotClosed(schedule.id, serviceDate, true, finalReason, existingName);
+      await loadAll();
+      // 상세/조 편성 화면에 있었다면 목록으로 복귀해 큰 취소 안내가 즉시 보이도록 함
+      if (selectedSchedule) {
+        setSelectedSchedule(null);
+        setSelectedServiceDate("");
+      }
+      setMsg(
+        `🚨 ${fmtMonthDay(serviceDate)} ${formatScheduleFullTitle(schedule)} 전시대가 취소되었습니다. (사유: ${finalReason})`
+      );
+    } catch (e) {
+      setError(friendlyError(e));
+    }
+    setBusy(false);
+  }
+
+  async function handleReopenCartSlot(schedule: CartSchedule, serviceDate: string) {
+    const title = `${fmtMonthDay(serviceDate)} ${formatScheduleFullTitle(schedule)}`;
+    if (!window.confirm(`'${title}' 전시대 취소를 해제하고 정상 진행으로 복구할까요?`)) {
+      return;
+    }
+    const existingName = slotInfoByKey.get(`${schedule.id}:${serviceDate}`)?.conductor_name ?? "";
+    setBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      await setCartSlotClosed(schedule.id, serviceDate, false, "", existingName);
+      await loadAll();
+      setMsg(`✅ '${title}' 전시대 취소가 해제되어 정상 진행으로 복구되었습니다.`);
+    } catch (e) {
+      setError(friendlyError(e));
+    }
+    setBusy(false);
+  }
+
   // 인도자 전화 걸기 2단계 확인 팝업 (잘못 눌러 바로 전화되는 것 방지)
   const callConfirmModal = callConfirm && (
     <div className="modal-back" onClick={() => setCallConfirm(null)}>
@@ -919,6 +991,73 @@ export default function CartScreen({
     </div>
   );
 
+  // 봉사인도자 전용: 전시대 봉사 자체 취소(우천·기상 악화·강추위 등) 사유 선택 팝업
+  const cancelCartSlotModal = cancelSlotTarget && (
+    <div className="modal-back" onClick={() => setCancelSlotTarget(null)}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ color: "#b91c1c" }}>🚫 전시대 봉사 취소 안내 등록</h3>
+        <div style={{ marginBottom: 10, fontSize: "var(--fs-small)", lineHeight: 1.5 }}>
+          <b>
+            {fmtMonthDay(cancelSlotTarget.serviceDate)}{" "}
+            {formatScheduleFullTitle(cancelSlotTarget.schedule)}
+          </b>
+          <br />
+          전시대 봉사를 취소하고 봉사자들에게 사유를 크게 안내합니다.
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+          {SLOT_CANCEL_REASON_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className={`choice-btn ${slotCancelPreset === preset ? "selected" : ""}`}
+              style={{ textAlign: "left", padding: "9px 12px" }}
+              onClick={() => setSlotCancelPreset(preset)}
+            >
+              {preset}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`choice-btn ${slotCancelPreset === "custom" ? "selected" : ""}`}
+            style={{ textAlign: "left", padding: "9px 12px" }}
+            onClick={() => setSlotCancelPreset("custom")}
+          >
+            ✏️ 직접 입력
+          </button>
+          {slotCancelPreset === "custom" && (
+            <input
+              type="text"
+              value={slotCancelCustom}
+              onChange={(e) => setSlotCancelCustom(e.target.value)}
+              placeholder="예: 태풍 경보로 인한 취소, 회중 특별 행사"
+              autoFocus
+            />
+          )}
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className="btn-danger"
+            style={{ flex: 1 }}
+            disabled={busy || (slotCancelPreset === "custom" && !slotCancelCustom.trim())}
+            onClick={executeCancelCartSlot}
+          >
+            🚫 전시대 취소 확정
+          </button>
+          <button
+            type="button"
+            className="btn-line"
+            style={{ flex: 1 }}
+            disabled={busy}
+            onClick={() => setCancelSlotTarget(null)}
+          >
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   // 2) 일정을 선택했을 때: 인도자 조 편성 화면('plan') 또는 전시대 신청 화면('apply')
   if (selectedSchedule) {
     const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, now);
@@ -938,23 +1077,27 @@ export default function CartScreen({
       const condName = conductorBySlot.get(`${selectedSchedule.id}:${serviceDate}`);
       const condPhone = condName ? phoneByConductorName.get(condName.trim()) : undefined;
       return (
-        <CartTeamPlanner
-          key={`${selectedSchedule.id}-${serviceDate}`}
-          schedule={selectedSchedule}
-          serviceDate={serviceDate}
-          conductorName={condName}
-          conductorPhone={condPhone}
-          locations={locations}
-          slotApplications={activeSlotApps}
-          cancelledApplications={cancelledSlotApps}
-          existingPlans={slotPlans}
-          existingExtraPlans={slotExtraPlans}
-          allRecentPlans={teamPlans}
-          threeMonthsAgoYmd={queryRange.threeMonthsAgoYmd}
-          onBack={closeDetail}
-          onReload={loadAll}
-          onSwitchToApplyView={() => setDetailMode("apply")}
-        />
+        <>
+          <CartTeamPlanner
+            key={`${selectedSchedule.id}-${serviceDate}`}
+            schedule={selectedSchedule}
+            serviceDate={serviceDate}
+            conductorName={condName}
+            conductorPhone={condPhone}
+            locations={locations}
+            slotApplications={activeSlotApps}
+            cancelledApplications={cancelledSlotApps}
+            existingPlans={slotPlans}
+            existingExtraPlans={slotExtraPlans}
+            allRecentPlans={teamPlans}
+            threeMonthsAgoYmd={queryRange.threeMonthsAgoYmd}
+            onBack={closeDetail}
+            onReload={loadAll}
+            onSwitchToApplyView={() => setDetailMode("apply")}
+            onRequestCancelSlot={() => openCancelSlotModal(selectedSchedule, serviceDate)}
+          />
+          {cancelCartSlotModal}
+        </>
       );
     }
 
@@ -982,13 +1125,29 @@ export default function CartScreen({
             ← 전시대 목록으로
           </button>
           {canPlanTeams && (
-            <button
-              className="btn-line"
-              style={{ fontSize: "var(--fs-small)", padding: "6px 12px" }}
-              onClick={() => setDetailMode("plan")}
-            >
-              📋 조 편성 화면으로
-            </button>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <button
+                className="btn-line"
+                style={{
+                  fontSize: "var(--fs-small)",
+                  padding: "6px 10px",
+                  color: "#b91c1c",
+                  borderColor: "#fca5a5",
+                  background: "#fef2f2",
+                  fontWeight: 700,
+                }}
+                onClick={() => openCancelSlotModal(selectedSchedule, serviceDate)}
+              >
+                🚫 전시대 취소
+              </button>
+              <button
+                className="btn-line"
+                style={{ fontSize: "var(--fs-small)", padding: "6px 12px" }}
+                onClick={() => setDetailMode("plan")}
+              >
+                📋 조 편성 화면으로
+              </button>
+            </div>
           )}
         </div>
 
@@ -1335,6 +1494,7 @@ export default function CartScreen({
         {popupModal}
         {callConfirmModal}
         {restoreConfirmModal}
+        {cancelCartSlotModal}
         {cancelConfirmModal}
       </div>
     );
@@ -1394,6 +1554,131 @@ export default function CartScreen({
         )}
       </div>
 
+      {/* 취소된 전시대 일정이 있을 경우 신청 페이지 최상단에 대형 취소 안내 배너 표시 */}
+      {(() => {
+        const urgentCancelled = upcomingItems.filter(({ schedule: s, serviceDate }) => {
+          const info = slotInfoByKey.get(`${s.id}:${serviceDate}`);
+          if (!info?.is_closed) return false;
+          const reason = info.closure_reason || "";
+          return !reason.includes("상가봉사");
+        });
+        if (urgentCancelled.length === 0) return null;
+        return (
+          <div
+            style={{
+              background: "#fef2f2",
+              border: "2px solid #dc2626",
+              borderRadius: 12,
+              padding: "14px 16px",
+              marginBottom: 14,
+            }}
+          >
+            <div
+              style={{
+                fontSize: "var(--fs-lg)",
+                fontWeight: 800,
+                color: "#b91c1c",
+                marginBottom: 8,
+              }}
+            >
+              🚨 전시대 봉사 취소 안내
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {urgentCancelled.map(({ schedule: s, serviceDate }) => {
+                const info = slotInfoByKey.get(`${s.id}:${serviceDate}`);
+                const reason = info?.closure_reason || "전시대 취소";
+                const condName = info?.conductor_name?.trim() || "";
+                const condPhone = condName ? phoneByConductorName.get(condName) : undefined;
+                return (
+                  <div
+                    key={`banner-${s.id}-${serviceDate}`}
+                    style={{
+                      background: "#ffffff",
+                      border: "1px solid #fecaca",
+                      borderRadius: 10,
+                      padding: "10px 12px",
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: "var(--fs-base)", color: "#111827" }}>
+                      📅 {fmtMonthDay(serviceDate)} ({DAY_NAMES[s.day_of_week]}){" "}
+                      {formatScheduleFullTitle(s)}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: 4,
+                        fontSize: "var(--fs-base)",
+                        fontWeight: 800,
+                        color: "#dc2626",
+                      }}
+                    >
+                      사유: {reason}
+                    </div>
+                    {condName && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          display: "flex",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 6,
+                          fontSize: "var(--fs-small)",
+                          color: "#374151",
+                          fontWeight: 600,
+                        }}
+                      >
+                        <span>👤 담당 인도자: {condName} 형제</span>
+                        {condPhone && (
+                          <button
+                            type="button"
+                            onClick={() => setCallConfirm({ name: condName, phone: condPhone })}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 3,
+                              padding: "2px 8px",
+                              minHeight: 0,
+                              borderRadius: 999,
+                              border: "1px solid #fca5a5",
+                              background: "#fef2f2",
+                              color: "#b91c1c",
+                              fontSize: 12,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            📞 {condPhone}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {canPlanTeams && (
+                      <button
+                        type="button"
+                        className="btn-line"
+                        disabled={busy}
+                        onClick={() => handleReopenCartSlot(s, serviceDate)}
+                        style={{
+                          marginTop: 8,
+                          padding: "5px 10px",
+                          minHeight: 0,
+                          fontSize: 12,
+                          color: "#15803d",
+                          borderColor: "#86efac",
+                          background: "#f0fdf4",
+                          fontWeight: 700,
+                        }}
+                      >
+                        🔄 취소 해제 (정상 진행으로 복구)
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
       {error && <div className="error-msg">{error}</div>}
       {msg && <div className="notice">{msg}</div>}
 
@@ -1406,6 +1691,8 @@ export default function CartScreen({
           const slotInfo = slotInfoByKey.get(`${s.id}:${serviceDate}`);
           const isClosed = Boolean(slotInfo?.is_closed);
           const closureReason = slotInfo?.closure_reason || "전시대 휴무";
+          const isBizClosure = isClosed && closureReason.includes("상가봉사");
+          const isUrgentCancelled = isClosed && !isBizClosure;
           const win = checkApplicationWindow(serviceDate, s.start_time, now);
           const allSlotApps = applications.filter(
             (a) => a.schedule_id === s.id && a.service_date === serviceDate
@@ -1422,13 +1709,20 @@ export default function CartScreen({
               className="card-box"
               style={{
                 padding: 14,
-                opacity: isClosed ? 0.72 : 1,
-                background: isClosed ? "var(--c-surface)" : undefined,
-                borderColor: isClosed
+                opacity: isBizClosure ? 0.72 : 1,
+                background: isUrgentCancelled
+                  ? "#fef2f2"
+                  : isBizClosure
+                  ? "var(--c-surface)"
+                  : undefined,
+                borderColor: isUrgentCancelled
+                  ? "#dc2626"
+                  : isBizClosure
                   ? "var(--c-border)"
                   : win.allowed || canPlanTeams
                   ? "var(--c-primary)"
                   : "var(--c-border)",
+                borderWidth: isUrgentCancelled ? 2 : undefined,
               }}
             >
               <div
@@ -1452,13 +1746,13 @@ export default function CartScreen({
                       <span
                         className="caution-badge soft"
                         style={{
-                          background: "#b45309",
+                          background: isUrgentCancelled ? "#dc2626" : "#b45309",
                           color: "#fff",
                           padding: "3px 10px",
                           fontWeight: 700,
                         }}
                       >
-                        🚫 {closureReason} (전시대 없음)
+                        {isUrgentCancelled ? "🚨 전시대 취소" : `🚫 ${closureReason} (전시대 없음)`}
                       </span>
                     ) : (
                       <>
@@ -1510,14 +1804,41 @@ export default function CartScreen({
                 </div>
 
                 {isClosed ? (
-                  <div
-                    style={{
-                      fontSize: "var(--fs-small)",
-                      color: "#b45309",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {closureReason}으로 인해 이 시간대는 전시대 봉사가 없습니다.
+                  <div>
+                    <div
+                      style={{
+                        fontSize: isUrgentCancelled ? "var(--fs-base)" : "var(--fs-small)",
+                        color: isUrgentCancelled ? "#dc2626" : "#b45309",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {isUrgentCancelled
+                        ? `🚨 취소 사유: ${closureReason}`
+                        : `${closureReason}으로 인해 이 시간대는 전시대 봉사가 없습니다.`}
+                    </div>
+                    {canPlanTeams && isUrgentCancelled && (
+                      <button
+                        type="button"
+                        className="btn-line"
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleReopenCartSlot(s, serviceDate);
+                        }}
+                        style={{
+                          marginTop: 8,
+                          padding: "5px 10px",
+                          minHeight: 0,
+                          fontSize: 12,
+                          color: "#15803d",
+                          borderColor: "#86efac",
+                          background: "#f0fdf4",
+                          fontWeight: 700,
+                        }}
+                      >
+                        🔄 취소 해제 (정상 진행으로 복구)
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -1685,6 +2006,7 @@ export default function CartScreen({
 
       {popupModal}
       {callConfirmModal}
+      {cancelCartSlotModal}
     </div>
   );
 }
