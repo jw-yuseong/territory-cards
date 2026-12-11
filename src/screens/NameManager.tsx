@@ -36,6 +36,8 @@ export default function NameManager({ onBack }: { onBack: () => void }) {
   const [phoneInput, setPhoneInput] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  const [pubError, setPubError] = useState("");
+  const [pubMsg, setPubMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function reload() {
@@ -49,57 +51,90 @@ export default function NameManager({ onBack }: { onBack: () => void }) {
     reload().catch((e) => setError(friendlyError(e)));
   }, []);
 
-  async function run(op: () => Promise<void>, okMsg: string) {
+  async function run(
+    op: () => Promise<string | void>,
+    fallbackOkMsg: string,
+    target: "cond" | "pub" = "cond"
+  ): Promise<boolean> {
     setBusy(true);
     setError("");
     setMsg("");
+    setPubError("");
+    setPubMsg("");
     try {
-      await op();
+      const resultMsg = await op();
       await reload();
-      setMsg(okMsg);
+      const finalMsg = typeof resultMsg === "string" && resultMsg ? resultMsg : fallbackOkMsg;
+      if (target === "pub") setPubMsg(finalMsg);
+      else setMsg(finalMsg);
+      setBusy(false);
+      return true;
     } catch (e) {
-      setError(friendlyError(e));
+      const errText = friendlyError(e);
+      if (target === "pub") setPubError(errText);
+      else setError(errText);
+      setBusy(false);
+      return false;
     }
-    setBusy(false);
   }
 
-  function addC() {
-    if (!newCond.trim()) return;
+  async function addC() {
     const name = newCond.trim();
-    run(() => addConductor(name), `인도자 '${name}' 추가됨`).then(() => setNewCond(""));
+    if (!name) return;
+    const ok = await run(async () => {
+      const res = await addConductor(name);
+      return res === "restored"
+        ? `숨겨져 있던 인도자 '${name}'이(가) 명단에 다시 복구되었습니다.`
+        : `인도자 '${name}'이(가) 추가되었습니다.`;
+    }, "", "cond");
+    if (ok) setNewCond("");
   }
-  function addP() {
-    if (!newPub.trim()) return;
+
+  async function addP() {
     const name = newPub.trim();
-    run(() => addPublisher(name), `전도인 '${name}' 추가됨`).then(() => setNewPub(""));
+    if (!name) return;
+    const ok = await run(async () => {
+      const res = await addPublisher(name);
+      return res === "restored"
+        ? `숨겨져 있던 전도인 '${name}'이(가) 명단에 다시 복구되었습니다.`
+        : `전도인 '${name}'이(가) 추가되었습니다.`;
+    }, "", "pub");
+    if (ok) setNewPub("");
   }
 
   async function delC(c: Conductor) {
     if (!window.confirm(`인도자 '${c.name}'을(를) 삭제할까요?`)) return;
-    run(async () => {
+    await run(async () => {
       const r = await removeConductor(c.id);
-      setMsg(r === "hidden" ? `'${c.name}'은 기록이 있어 목록에서 숨김 처리했습니다.` : `'${c.name}' 삭제됨`);
-    }, "");
-  }
-  async function delP(p: Publisher) {
-    if (!window.confirm(`전도인 '${p.name}'을(를) 삭제할까요?`)) return;
-    run(async () => {
-      const r = await removePublisher(p.id);
-      setMsg(r === "hidden" ? `'${p.name}'은 기록이 있어 목록에서 숨김 처리했습니다.` : `'${p.name}' 삭제됨`);
-    }, "");
+      return r === "hidden"
+        ? `'${c.name}'은 기록이 있어 목록에서 숨김 처리했습니다.`
+        : `'${c.name}' 삭제됨`;
+    }, "", "cond");
   }
 
-  function savePhone(c: Conductor) {
+  async function delP(p: Publisher) {
+    if (!window.confirm(`전도인 '${p.name}'을(를) 삭제할까요?`)) return;
+    await run(async () => {
+      const r = await removePublisher(p.id);
+      return r === "hidden"
+        ? `'${p.name}'은 기록이 있어 목록에서 숨김 처리했습니다.`
+        : `'${p.name}' 삭제됨`;
+    }, "", "pub");
+  }
+
+  async function savePhone(c: Conductor) {
     const formatted = formatKoreanPhone(phoneInput);
-    run(
+    const ok = await run(
       () => updateConductorPhone(c.id, formatted),
       formatted
         ? `'${c.name}' 인도자 전화번호가 ${formatted}(으)로 저장되었습니다.`
-        : `'${c.name}' 인도자 전화번호가 삭제되었습니다.`
-    ).then(() => {
+        : `'${c.name}' 인도자 전화번호가 삭제되었습니다.`,
+      "cond"
+    );
+    if (ok) {
       setEditingPhoneId(null);
       setPhoneInput("");
-    });
+    }
   }
 
   return (
@@ -121,9 +156,10 @@ export default function NameManager({ onBack }: { onBack: () => void }) {
           type="text"
           value={newCond}
           onChange={(e) => setNewCond(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && !busy && addC()}
           placeholder="인도자 이름 추가"
         />
-        <button className="btn-primary" style={{ width: "auto", flexShrink: 0 }} disabled={busy} onClick={addC}>
+        <button className="btn-primary" style={{ width: "auto", flexShrink: 0 }} disabled={busy || !newCond.trim()} onClick={addC}>
           추가
         </button>
       </div>
@@ -204,14 +240,17 @@ export default function NameManager({ onBack }: { onBack: () => void }) {
       })}
 
       <div className="section-title">전도인 ({publishers.length}명)</div>
+      {pubError && <div className="error-msg">{pubError}</div>}
+      {pubMsg && <div className="notice">{pubMsg}</div>}
       <div className="row" style={{ marginBottom: 8 }}>
         <input
           type="text"
           value={newPub}
           onChange={(e) => setNewPub(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && !busy && addP()}
           placeholder="전도인 이름 추가"
         />
-        <button className="btn-primary" style={{ width: "auto", flexShrink: 0 }} disabled={busy} onClick={addP}>
+        <button className="btn-primary" style={{ width: "auto", flexShrink: 0 }} disabled={busy || !newPub.trim()} onClick={addP}>
           추가
         </button>
       </div>

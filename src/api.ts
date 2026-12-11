@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { supabase, isAuthTokenError, tryRecoverSession } from "./supabase";
 import {
   normalizeCardUnitsDetailed,
   CARD_299_ID,
@@ -687,14 +687,57 @@ export async function resetCardRound(cardId: string, round: number): Promise<voi
 
 // ---- 구역관리자 전용: 명단(인도자/전도인) 추가·삭제 ----
 
-export async function addConductor(name: string): Promise<void> {
-  const { error } = await supabase.from("conductors").insert({ name: name.trim() });
-  if (error) throw new Error(error.message);
+async function upsertActiveNamedRow(
+  table: "conductors" | "publishers" | "cart_publishers",
+  rawName: string,
+  roleLabel: string,
+  retried = false
+): Promise<"added" | "restored"> {
+  const trimmed = rawName.trim();
+  if (!trimmed) throw new Error("이름을 입력해 주세요.");
+
+  try {
+    const { data: existing, error: selErr } = await supabase
+      .from(table)
+      .select("id, is_active")
+      .eq("name", trimmed)
+      .limit(1);
+    if (selErr) throw new Error(selErr.message);
+
+    if (existing && existing.length > 0) {
+      if (existing[0].is_active) {
+        throw new Error(`'${trimmed}' ${roleLabel}은(는) 이미 명단에 있습니다.`);
+      }
+      const { error: upErr } = await supabase
+        .from(table)
+        .update({ is_active: true })
+        .eq("id", existing[0].id);
+      if (upErr) throw new Error(upErr.message);
+      return "restored";
+    }
+
+    const { error: insErr } = await supabase
+      .from(table)
+      .insert({ name: trimmed, is_active: true });
+    if (insErr) throw new Error(insErr.message);
+    return "added";
+  } catch (e) {
+    if (!retried && isAuthTokenError(e)) {
+      const recovered = await tryRecoverSession();
+      if (recovered) {
+        return upsertActiveNamedRow(table, rawName, roleLabel, true);
+      }
+    }
+    throw e;
+  }
 }
 
-export async function addPublisher(name: string): Promise<void> {
-  const { error } = await supabase.from("publishers").insert({ name: name.trim() });
-  if (error) throw new Error(error.message);
+export async function addConductor(name: string): Promise<"added" | "restored"> {
+  return upsertActiveNamedRow("conductors", name, "인도자");
+}
+
+export async function addPublisher(name: string): Promise<"added" | "restored"> {
+  return upsertActiveNamedRow("publishers", name, "전도인");
 }
 
 /** 삭제: 참조 기록이 없으면 완전 삭제, 있으면 비활성화(숨김)로 기록 보존 */
@@ -1201,28 +1244,8 @@ export async function fetchCartPublishers(): Promise<CartPublisher[]> {
   return rows;
 }
 
-export async function addCartPublisher(name: string): Promise<void> {
-  const trimmed = name.trim();
-  if (!trimmed) throw new Error("이름을 입력해 주세요.");
-  // 이미 숨김(is_active=false)으로 있는 이름이면 다시 활성화
-  const { data: existing } = await supabase
-    .from("cart_publishers")
-    .select("id, is_active")
-    .eq("name", trimmed)
-    .limit(1);
-  if (existing && existing.length > 0) {
-    if (existing[0].is_active) {
-      throw new Error(`'${trimmed}' 전도인은 이미 명단에 있습니다.`);
-    }
-    const { error: upErr } = await supabase
-      .from("cart_publishers")
-      .update({ is_active: true })
-      .eq("id", existing[0].id);
-    if (upErr) throw new Error(upErr.message);
-    return;
-  }
-  const { error } = await supabase.from("cart_publishers").insert({ name: trimmed, is_active: true });
-  if (error) throw new Error(error.message);
+export async function addCartPublisher(name: string): Promise<"added" | "restored"> {
+  return upsertActiveNamedRow("cart_publishers", name, "전도인");
 }
 
 export async function removeCartPublisher(id: string): Promise<"deleted" | "hidden"> {

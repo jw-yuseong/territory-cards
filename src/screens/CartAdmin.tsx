@@ -1956,6 +1956,8 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
       <div className="section-title" style={{ marginTop: 28 }}>
         👥 전시대 봉사 승인 전도인 ({publishers.length}명)
       </div>
+      {error && <div className="error-msg">{error}</div>}
+      {msg && <div className="notice">{msg}</div>}
       <div className="row" style={{ marginBottom: 10 }}>
         <input
           type="text"
