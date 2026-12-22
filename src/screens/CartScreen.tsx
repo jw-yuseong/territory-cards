@@ -1711,6 +1711,12 @@ const SLOT_CANCEL_REASON_PRESETS = [
           const formattedPlans = getFormattedPlansForSlot(s.id, serviceDate);
           const revealInfo = getTeamPlanRevealTime(serviceDate, s);
           const isPlanVisible = canPlanTeams || now.getTime() >= revealInfo.revealAt.getTime();
+          // 전시대 계정에서 신청 비활성화(전날 이전 / 마감)이고, 조 편성 공개·긴급 취소가 아닌 카드는 약간 흐리게 표시
+          const isDimmedForCart =
+            !canPlanTeams &&
+            !isUrgentCancelled &&
+            !win.allowed &&
+            !(formattedPlans.length > 0 && isPlanVisible);
 
           return (
             <div
@@ -1718,10 +1724,11 @@ const SLOT_CANCEL_REASON_PRESETS = [
               className="card-box"
               style={{
                 padding: 14,
-                opacity: isBizClosure ? 0.72 : 1,
+                overflow: "hidden",
+                opacity: isDimmedForCart ? 0.62 : isBizClosure ? 0.72 : 1,
                 background: isUrgentCancelled
                   ? "#fef2f2"
-                  : isBizClosure
+                  : isBizClosure || isDimmedForCart
                   ? "var(--c-surface)"
                   : undefined,
                 borderColor: isUrgentCancelled
@@ -1743,22 +1750,34 @@ const SLOT_CANCEL_REASON_PRESETS = [
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    gap: 8,
+                    flexWrap: "wrap",
+                    gap: 6,
                     marginBottom: 4,
                   }}
                 >
                   <span className="muted" style={{ fontSize: "var(--fs-small)", fontWeight: 600 }}>
                     {fmtMonthDay(serviceDate)} ({DAY_NAMES[s.day_of_week]})
                   </span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 6,
+                      maxWidth: "100%",
+                    }}
+                  >
                     {isClosed ? (
                       <span
                         className="caution-badge soft"
                         style={{
                           background: isUrgentCancelled ? "#dc2626" : "#b45309",
                           color: "#fff",
-                          padding: "3px 10px",
+                          padding: "3px 8px",
                           fontWeight: 700,
+                          maxWidth: "100%",
+                          whiteSpace: "normal",
+                          textAlign: "center",
                         }}
                       >
                         {isUrgentCancelled ? "🚨 전시대 취소" : `🚫 ${closureReason} (전시대 없음)`}
@@ -1776,21 +1795,27 @@ const SLOT_CANCEL_REASON_PRESETS = [
                         {win.status === "open" ? (
                           <span
                             className="done-badge"
-                            style={{ background: "#16a34a", color: "#fff", padding: "3px 10px" }}
+                            style={{ background: "#16a34a", color: "#fff", padding: "3px 8px" }}
                           >
                             신청 가능
                           </span>
                         ) : win.status === "before" ? (
                           <span
                             className="caution-badge soft"
-                            style={{ background: "#64748b", color: "#fff", padding: "3px 10px" }}
+                            style={{
+                              background: "#64748b",
+                              color: "#fff",
+                              padding: "3px 8px",
+                              maxWidth: "100%",
+                              whiteSpace: "nowrap",
+                            }}
                           >
                             전날부터 신청 가능
                           </span>
                         ) : (
                           <span
                             className="caution-badge soft"
-                            style={{ background: "#94a3b8", color: "#fff", padding: "3px 10px" }}
+                            style={{ background: "#94a3b8", color: "#fff", padding: "3px 8px" }}
                           >
                             마감
                           </span>
