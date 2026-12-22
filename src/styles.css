@@ -86,24 +86,30 @@ input, select {
   display: flex;
   background: #fff;
   border-top: 1px solid var(--c-border);
-  position: sticky;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08);
+  position: fixed;
+  left: 0;
+  right: 0;
   bottom: 0;
-  z-index: 10;
+  max-width: 640px;
+  margin: 0 auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 30;
 }
 .tabbar button {
   flex: 1;
   padding: 16px 4px;
   background: none;
   border-radius: 0;
-  color: var(--c-muted);
-  font-size: calc(var(--fs-base) * 1.06);
+  color: #475569;
+  font-size: calc(var(--fs-base) * 1.08);
   font-weight: 800;
   min-height: calc(var(--tap-h) * 1.25);
 }
 .tabbar button.active { color: var(--c-primary); border-top: 3px solid var(--c-primary); }
 
 /* ---------- 공통 ---------- */
-.screen { flex: 1; padding: 14px; padding-bottom: 24px; }
+.screen { flex: 1; padding: 14px; padding-bottom: calc(var(--tap-h) * 1.25 + 36px + env(safe-area-inset-bottom, 0px)); }
 .card-box {
   background: var(--c-card);
   border: 1px solid var(--c-border);
