@@ -92,10 +92,11 @@ input, select {
 }
 .tabbar button {
   flex: 1;
-  padding: 15px 4px;
+  padding: 16px 4px;
   background: none;
   border-radius: 0;
   color: var(--c-muted);
+  font-size: calc(var(--fs-base) * 1.06);
   font-weight: 800;
   min-height: calc(var(--tap-h) * 1.25);
 }

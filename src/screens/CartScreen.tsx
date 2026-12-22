@@ -1725,16 +1725,16 @@ const SLOT_CANCEL_REASON_PRESETS = [
               style={{
                 padding: 14,
                 overflow: "hidden",
-                opacity: isDimmedForCart ? 0.62 : isBizClosure ? 0.72 : 1,
+                opacity: isDimmedForCart ? 0.52 : isBizClosure ? 0.68 : 1,
                 background: isUrgentCancelled
                   ? "#fef2f2"
                   : isBizClosure || isDimmedForCart
-                  ? "var(--c-surface)"
+                  ? "#edf1f5"
                   : undefined,
                 borderColor: isUrgentCancelled
                   ? "#dc2626"
-                  : isBizClosure
-                  ? "var(--c-border)"
+                  : isBizClosure || isDimmedForCart
+                  ? "#cbd5e1"
                   : win.allowed || canPlanTeams
                   ? "var(--c-primary)"
                   : "var(--c-border)",
@@ -1805,9 +1805,13 @@ const SLOT_CANCEL_REASON_PRESETS = [
                             style={{
                               background: "#64748b",
                               color: "#fff",
-                              padding: "3px 8px",
+                              padding: "4px 8px",
                               maxWidth: "100%",
-                              whiteSpace: "nowrap",
+                              flexShrink: 1,
+                              whiteSpace: "normal",
+                              wordBreak: "keep-all",
+                              lineHeight: 1.25,
+                              textAlign: "center",
                             }}
                           >
                             전날부터 신청 가능
