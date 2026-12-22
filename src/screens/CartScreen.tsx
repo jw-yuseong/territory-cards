@@ -1213,7 +1213,7 @@ const SLOT_CANCEL_REASON_PRESETS = [
           <div
             className="card-box"
             style={{
-              padding: 12,
+              padding: 14,
               background: "#f0fdf4",
               borderColor: "#86efac",
             }}
@@ -1223,13 +1223,13 @@ const SLOT_CANCEL_REASON_PRESETS = [
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 6,
+                marginBottom: 8,
               }}
             >
-              <span style={{ fontWeight: 700, fontSize: "var(--fs-small)", color: "#166534" }}>
+              <span style={{ fontWeight: 700, fontSize: "calc(var(--fs-base) * 1.1)", color: "#166534" }}>
                 📍 편성된 전시대 조 현황
                 {canPlanTeams && now.getTime() < revealInfo.revealAt.getTime() && (
-                  <span style={{ fontWeight: 400, marginLeft: 6, color: "#15803d" }}>
+                  <span style={{ fontWeight: 400, marginLeft: 6, color: "#15803d", fontSize: "var(--fs-small)" }}>
                     (전시대 계정에는 {revealInfo.revealLabel}부터 공개됨)
                   </span>
                 )}
@@ -1244,11 +1244,18 @@ const SLOT_CANCEL_REASON_PRESETS = [
               </button>
             </div>
             {formattedPlans.map((fp, i) => (
-              <div key={i} style={{ fontSize: "var(--fs-small)", marginTop: i > 0 ? 6 : 0 }}>
+              <div
+                key={i}
+                style={{
+                  fontSize: "calc(var(--fs-base) * 1.12)",
+                  lineHeight: 1.55,
+                  marginTop: i > 0 ? 8 : 0,
+                }}
+              >
                 <div style={{ fontWeight: 700, color: fp.accent }}>
                   • {fp.locName} ({fp.teamCount}조)
                 </div>
-                <div style={{ paddingLeft: 10, color: "#334155" }}>
+                <div style={{ paddingLeft: 10, color: "#1e293b", fontWeight: 600 }}>
                   {fp.teamLines.join(" / ")}
                 </div>
               </div>
@@ -1256,7 +1263,8 @@ const SLOT_CANCEL_REASON_PRESETS = [
           </div>
         )}
 
-        {/* 이미 신청한 사람들 이름 (작게 표시 + 취소 가능) */}
+        {/* 이미 신청한 사람들 이름 (전시대 계정에서는 조 편성이 공개되면 헷갈리지 않도록 숨김) */}
+        {(canPlanTeams || !(formattedPlans.length > 0 && isPlanVisible)) && (
         <div className="card-box" style={{ padding: 12 }}>
           <div
             style={{
@@ -1407,6 +1415,7 @@ const SLOT_CANCEL_REASON_PRESETS = [
             </div>
           )}
         </div>
+        )}
 
         {error && <div className="error-msg">{error}</div>}
         {msg && <div className="notice">{msg}</div>}
@@ -1932,62 +1941,66 @@ const SLOT_CANCEL_REASON_PRESETS = [
                       );
                     })()}
 
-                    {/* 이미 신청한 사람들 이름 작게 표시 */}
-                    <div
-                      style={{
-                        fontSize: "var(--fs-small)",
-                        color: slotApps.length > 0 ? "var(--c-primary)" : "var(--c-muted)",
-                        fontWeight: slotApps.length > 0 ? 600 : 400,
-                      }}
-                    >
-                      {slotApps.length > 0 ? (
-                        <>
-                          신청자 ({slotApps.length}명):{" "}
-                          {slotApps.map((a, idx) => {
-                            const cnt = threeMonthParticipationCounts.get(a.publisher_name.trim()) ?? 0;
-                            return (
+                    {/* 이미 신청한 사람들 이름 (전시대 계정에서는 조 편성이 공개되면 헷갈리지 않도록 숨김) */}
+                    {(canPlanTeams || !(formattedPlans.length > 0 && isPlanVisible)) && (
+                      <>
+                        <div
+                          style={{
+                            fontSize: "var(--fs-small)",
+                            color: slotApps.length > 0 ? "var(--c-primary)" : "var(--c-muted)",
+                            fontWeight: slotApps.length > 0 ? 600 : 400,
+                          }}
+                        >
+                          {slotApps.length > 0 ? (
+                            <>
+                              신청자 ({slotApps.length}명):{" "}
+                              {slotApps.map((a, idx) => {
+                                const cnt = threeMonthParticipationCounts.get(a.publisher_name.trim()) ?? 0;
+                                return (
+                                  <span key={a.id}>
+                                    {idx > 0 ? ", " : ""}
+                                    {a.publisher_name}
+                                    {canPlanTeams && (
+                                      <span
+                                        style={{
+                                          fontSize: 11,
+                                          fontWeight: 400,
+                                          color: "var(--c-muted)",
+                                          marginLeft: 2,
+                                        }}
+                                      >
+                                        ({cnt}회)
+                                      </span>
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </>
+                          ) : (
+                            "신청자 없음"
+                          )}
+                        </div>
+
+                        {/* 신청 취소자가 있는 경우 아래에 작게 표시 */}
+                        {cancelledApps.length > 0 && (
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: "var(--c-muted)",
+                              marginTop: 4,
+                            }}
+                          >
+                            신청 취소자 ({cancelledApps.length}명):{" "}
+                            {cancelledApps.map((a, idx) => (
                               <span key={a.id}>
                                 {idx > 0 ? ", " : ""}
-                                {a.publisher_name}
-                                {canPlanTeams && (
-                                  <span
-                                    style={{
-                                      fontSize: 11,
-                                      fontWeight: 400,
-                                      color: "var(--c-muted)",
-                                      marginLeft: 2,
-                                    }}
-                                  >
-                                    ({cnt}회)
-                                  </span>
-                                )}
+                                <span style={{ textDecoration: "line-through" }}>{a.publisher_name}</span>
+                                {a.cancel_reason ? `(${a.cancel_reason})` : ""}
                               </span>
-                            );
-                          })}
-                        </>
-                      ) : (
-                        "신청자 없음"
-                      )}
-                    </div>
-
-                    {/* 신청 취소자가 있는 경우 아래에 작게 표시 */}
-                    {cancelledApps.length > 0 && (
-                      <div
-                        style={{
-                          fontSize: 12,
-                          color: "var(--c-muted)",
-                          marginTop: 4,
-                        }}
-                      >
-                        신청 취소자 ({cancelledApps.length}명):{" "}
-                        {cancelledApps.map((a, idx) => (
-                          <span key={a.id}>
-                            {idx > 0 ? ", " : ""}
-                            <span style={{ textDecoration: "line-through" }}>{a.publisher_name}</span>
-                            {a.cancel_reason ? `(${a.cancel_reason})` : ""}
-                          </span>
-                        ))}
-                      </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     )}
                   </>
                 )}
@@ -2000,7 +2013,8 @@ const SLOT_CANCEL_REASON_PRESETS = [
                     marginTop: 10,
                     paddingTop: 10,
                     borderTop: "1px dashed var(--c-border)",
-                    fontSize: "var(--fs-small)",
+                    fontSize: "calc(var(--fs-base) * 1.12)",
+                    lineHeight: 1.55,
                   }}
                 >
                   <div
@@ -2008,7 +2022,7 @@ const SLOT_CANCEL_REASON_PRESETS = [
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
-                      marginBottom: 4,
+                      marginBottom: 6,
                     }}
                   >
                     <span style={{ fontWeight: 700, color: "#166534" }}>
@@ -2032,11 +2046,13 @@ const SLOT_CANCEL_REASON_PRESETS = [
                     </button>
                   </div>
                   {formattedPlans.map((fp, idx) => (
-                    <div key={idx} style={{ marginTop: 4 }}>
+                    <div key={idx} style={{ marginTop: 6 }}>
                       <span style={{ fontWeight: 700, color: fp.accent }}>
                         [{fp.locName}]
                       </span>{" "}
-                      <span style={{ color: "#334155" }}>{fp.teamLines.join(" / ")}</span>
+                      <span style={{ color: "#1e293b", fontWeight: 600 }}>
+                        {fp.teamLines.join(" / ")}
+                      </span>
                     </div>
                   ))}
                 </div>
