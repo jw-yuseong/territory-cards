@@ -1755,7 +1755,14 @@ const SLOT_CANCEL_REASON_PRESETS = [
                     marginBottom: 4,
                   }}
                 >
-                  <span className="muted" style={{ fontSize: "var(--fs-small)", fontWeight: 600 }}>
+                  <span
+                    className="muted"
+                    style={{
+                      fontSize: "var(--fs-small)",
+                      fontWeight: 600,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
                     {fmtMonthDay(serviceDate)} ({DAY_NAMES[s.day_of_week]})
                   </span>
                   <div
