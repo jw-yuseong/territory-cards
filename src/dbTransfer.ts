@@ -15,8 +15,34 @@ const COLS: Record<string, string[]> = {
   territory_units: ["id", "card_id", "seq_no", "address_unit", "caution_type_id", "note", "created_at", "letter_zone"],
   card_assignments: ["id", "card_id", "round_no", "publisher_id", "assigned_by", "assigned_at"],
   visit_records: ["id", "unit_id", "round_no", "conductor_id", "publisher_id", "visited_date", "checked_at"],
-  letter_units: ["id", "building", "postal", "ho", "note", "seq_no", "created_at", "source_unit_id"],
+  card_incomplete_notes: ["card_id", "round_no", "publisher_id", "note", "updated_at"],
+  letter_units: ["id", "building", "postal", "ho", "note", "seq_no", "created_at", "source_unit_id", "is_stopped"],
   letter_records: ["id", "unit_id", "written_date", "publisher_id", "created_at"],
+  cart_schedules: [
+    "id", "day_of_week", "specific_date", "start_time", "end_time",
+    "time_label", "meeting_note", "sort_order", "is_active", "created_at",
+  ],
+  cart_publishers: ["id", "name", "is_active", "created_at"],
+  cart_applications: [
+    "id", "schedule_id", "service_date", "publisher_id",
+    "is_cancelled", "cancelled_at", "cancel_reason", "created_at",
+  ],
+  cart_locations: ["id", "name", "sort_order", "is_active", "created_at"],
+  cart_team_plans: [
+    "id", "schedule_id", "service_date", "location_id", "team_count",
+    "teams", "schedule_label", "location_name", "updated_at",
+  ],
+  cart_slot_conductors: [
+    "id", "schedule_id", "service_date", "conductor_name",
+    "is_closed", "closure_reason", "updated_at",
+  ],
+  cart_extra_team_plans: [
+    "id", "schedule_id", "service_date", "plan_type", "team_count", "teams", "updated_at",
+  ],
+  field_service_conductors: [
+    "id", "service_date", "meeting_label", "conductor_name",
+    "special_type", "special_label", "updated_at",
+  ],
 };
 
 const BACKUP_TABLES = Object.keys(COLS);
@@ -37,12 +63,21 @@ function keyOf(v: unknown): string {
 }
 
 // ---------- 백업: 전체 테이블 -> 엑셀 다운로드 ----------
+function serializeCell(v: unknown): unknown {
+  if (v !== null && typeof v === "object") return JSON.stringify(v);
+  return v;
+}
+
 export async function downloadBackup(onProgress?: (msg: string) => void): Promise<void> {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   for (const t of BACKUP_TABLES) {
     onProgress?.(`${t} 읽는 중...`);
-    const rows = await fetchAllRows(t);
+    const rows = (await fetchAllRows(t)).map((r) => {
+      const out: Row = {};
+      for (const col of COLS[t]) out[col] = serializeCell(r[col] ?? null);
+      return out;
+    });
     const ws =
       rows.length > 0
         ? XLSX.utils.json_to_sheet(rows, { header: COLS[t] })
@@ -149,6 +184,10 @@ export async function restoreFromFile(
       // 편봉구역으로 옮긴 원본 구역세대 연결 (없거나 이번 파일에 없으면 null)
       const src = keyOf(lu.source_unit_id);
       lu.source_unit_id = src && unitMap.get(src) ? unitMap.get(src) : null;
+      lu.is_stopped =
+        lu.is_stopped === true ||
+        lu.is_stopped === 1 ||
+        String(lu.is_stopped ?? "").toLowerCase() === "true";
     }
     for (const lr of letterRecords) {
       lr.id = isUuid(keyOf(lr.id)) ? keyOf(lr.id) : newId();

@@ -84,8 +84,8 @@ export default function DbBackup({ onBack }: { onBack: () => void }) {
       <div className="card-box" style={{ padding: 12, marginBottom: 14 }}>
         <div className="section-title" style={{ marginTop: 0 }}>전체 백업</div>
         <div className="notice">
-          모든 테이블(명단·카드·집·배정·방문기록 등)을 <b>테이블별 시트</b>로 담은
-          엑셀 파일을 내려받습니다. 이 파일이 곧 리뉴얼용 양식입니다.
+          전체 18개 테이블(명단·카드·집·배정·방문기록·미완료메모·편지봉사·전시대·호별봉사일정)을{" "}
+          <b>테이블별 시트</b>로 담은 엑셀 파일을 내려받습니다. 이 파일이 곧 리뉴얼용 양식입니다.
         </div>
         <button className="btn-primary" disabled={busy} onClick={doBackup}>
           ⬇ 전체 백업 (엑셀 다운로드)

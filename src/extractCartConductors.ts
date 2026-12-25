@@ -812,9 +812,11 @@ export async function extractCartConductorsFromPhoto(
         parseFieldServiceFromCellText(dt.dow, dt.serviceDate, rawText, periodMap, knownNames)
       );
 
-      // (B) 전시대 추출 (활성 전시대 일정이 있는 요일만)
+      // (B) 전시대 추출 (활성 전시대 일정이 있는 요일/특정 날짜만)
       const daySchedules = schedules
-        .filter((s) => s.day_of_week === dt.dow)
+        .filter((s) =>
+          s.specific_date ? s.specific_date === dt.serviceDate : s.day_of_week === dt.dow
+        )
         .sort((a, b) => a.start_time.localeCompare(b.start_time));
       const isBizWeek = businessWeekSet.has(dt.weekIdx);
 

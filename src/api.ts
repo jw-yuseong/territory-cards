@@ -158,10 +158,26 @@ export async function letterUnassign(recordIds: string[]): Promise<number> {
 
 // ---- 전체 백업 / 리뉴얼(복원)용 ----
 
-// 백업/복원 시 순서를 보존하기 위한 테이블별 정렬 기준
+// 백업/복원 시 순서를 보존하기 위한 테이블별 정렬 기준 (페이징 일관성 확보)
 const BACKUP_ORDER: Record<string, string[]> = {
+  conductors: ["id"],
+  publishers: ["id"],
+  caution_types: ["id"],
   territory_cards: ["card_number"],
   territory_units: ["card_id", "seq_no"],
+  card_assignments: ["id"],
+  visit_records: ["id"],
+  card_incomplete_notes: ["card_id", "round_no"],
+  letter_units: ["building", "seq_no", "id"],
+  letter_records: ["id"],
+  cart_schedules: ["sort_order", "id"],
+  cart_publishers: ["name", "id"],
+  cart_applications: ["service_date", "id"],
+  cart_locations: ["sort_order", "id"],
+  cart_team_plans: ["service_date", "id"],
+  cart_slot_conductors: ["service_date", "id"],
+  cart_extra_team_plans: ["service_date", "id"],
+  field_service_conductors: ["service_date", "id"],
 };
 
 /** 한 테이블의 모든 행을 1000행 페이지로 나눠 전부 읽는다 (백업용). */
@@ -1130,28 +1146,46 @@ export async function adminDeleteLetterBuilding(building: string): Promise<void>
 export async function fetchCartSchedules(): Promise<CartSchedule[]> {
   const { data, error } = await supabase
     .from("cart_schedules")
+    .select(
+      "id, day_of_week, specific_date, start_time, end_time, time_label, meeting_note, sort_order, is_active"
+    )
+    .eq("is_active", true)
+    .order("day_of_week")
+    .order("start_time")
+    .order("sort_order");
+  if (!error) {
+    return (data ?? []) as CartSchedule[];
+  }
+  // patch28(specific_date 컬럼) 적용 전 폴백
+  const { data: legacy, error: legacyErr } = await supabase
+    .from("cart_schedules")
     .select("id, day_of_week, start_time, end_time, time_label, meeting_note, sort_order, is_active")
     .eq("is_active", true)
     .order("day_of_week")
     .order("start_time")
     .order("sort_order");
-  return must(data, error);
+  return must(legacy, legacyErr);
 }
 
 export async function addCartSchedule(input: {
   day_of_week: number;
+  specific_date?: string | null;
   start_time: string;
   end_time: string;
   time_label: string;
   meeting_note: string;
 }): Promise<void> {
-  const { error } = await supabase.from("cart_schedules").insert({
+  const payload: Record<string, unknown> = {
     day_of_week: input.day_of_week,
     start_time: input.start_time.trim(),
     end_time: input.end_time.trim(),
     time_label: input.time_label.trim(),
     meeting_note: input.meeting_note.trim(),
-  });
+  };
+  if (input.specific_date) {
+    payload.specific_date = input.specific_date;
+  }
+  const { error } = await supabase.from("cart_schedules").insert(payload);
   if (error) throw new Error(error.message);
 }
 
@@ -1159,23 +1193,38 @@ export async function updateCartSchedule(
   id: string,
   input: {
     day_of_week: number;
+    specific_date?: string | null;
     start_time: string;
     end_time: string;
     time_label: string;
     meeting_note: string;
   }
 ): Promise<void> {
+  const basePayload = {
+    day_of_week: input.day_of_week,
+    start_time: input.start_time.trim(),
+    end_time: input.end_time.trim(),
+    time_label: input.time_label.trim(),
+    meeting_note: input.meeting_note.trim(),
+  };
   const { error } = await supabase
     .from("cart_schedules")
     .update({
-      day_of_week: input.day_of_week,
-      start_time: input.start_time.trim(),
-      end_time: input.end_time.trim(),
-      time_label: input.time_label.trim(),
-      meeting_note: input.meeting_note.trim(),
+      ...basePayload,
+      specific_date: input.specific_date || null,
     })
     .eq("id", id);
-  if (error) throw new Error(error.message);
+  if (!error) return;
+
+  // patch28(specific_date 컬럼) 적용 전이고 일반 반복 일정 수정인 경우 폴백
+  if (!input.specific_date) {
+    const { error: fbErr } = await supabase
+      .from("cart_schedules")
+      .update(basePayload)
+      .eq("id", id);
+    if (!fbErr) return;
+  }
+  throw new Error(error.message);
 }
 
 export async function deleteCartSchedule(id: string): Promise<void> {

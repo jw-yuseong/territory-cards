@@ -45,9 +45,23 @@ function fmtMonthDay(ymd: string): string {
 
 /**
  * 이번 주가 이미 완료된 전시대는 숨기고 다음 주 전시대를 보여주기 위해,
- * 각 전시대 일정(schedule)마다 다가오는 날짜('YYYY-MM-DD')를 계산하고 날짜·시간순으로 정렬한다.
+ * 각 전시대 일정(schedule)마다 다가오는 날짜('YYYY-MM-DD')를 계산한다.
+ * - specific_date가 지정된 일회성 특별 일정은 해당 날짜 종료 시각까지만 표시하고, 종료 후에는 null을 반환해 자동 숨김.
  */
-function getUpcomingServiceDate(s: CartSchedule, now: Date): string {
+function getUpcomingServiceDate(s: CartSchedule, now: Date): string | null {
+  const [endH, endM] = (s.end_time || s.start_time || "23:59")
+    .split(":")
+    .map((v) => Number(v) || 0);
+
+  if (s.specific_date) {
+    const [y, m, d] = s.specific_date.split("-").map(Number);
+    const endDateTime = new Date(y, m - 1, d, endH, endM, 0, 0);
+    if (now.getTime() >= endDateTime.getTime()) {
+      return null;
+    }
+    return s.specific_date;
+  }
+
   const jsDay = now.getDay(); // 0=일, 1=월 ... 6=토
   const isoDay = jsDay === 0 ? 7 : jsDay; // 1=월 ... 7=일
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (isoDay - 1));
@@ -57,9 +71,6 @@ function getUpcomingServiceDate(s: CartSchedule, now: Date): string {
     monday.getDate() + (s.day_of_week - 1)
   );
 
-  const [endH, endM] = (s.end_time || s.start_time || "23:59")
-    .split(":")
-    .map((v) => Number(v) || 0);
   const endDateTime = new Date(
     thisWeekDate.getFullYear(),
     thisWeekDate.getMonth(),
@@ -288,13 +299,17 @@ export default function CartScreen({
 
   const queryRange = useMemo(() => getTwoWeekQueryRange(now), [now]);
 
-  // 각 일정별 다가오는 날짜를 계산하고, 다가오는 날짜 + 시작 시각 순으로 정렬
+  // 각 일정별 다가오는 날짜를 계산하고(종료된 일회성 특별 일정 제외), 다가오는 날짜 + 시작 시각 순으로 정렬
   const upcomingItems = useMemo(() => {
     return schedules
       .map((schedule) => ({
         schedule,
         serviceDate: getUpcomingServiceDate(schedule, now),
       }))
+      .filter(
+        (item): item is { schedule: CartSchedule; serviceDate: string } =>
+          item.serviceDate !== null
+      )
       .sort((a, b) => {
         if (a.serviceDate !== b.serviceDate) {
           return a.serviceDate.localeCompare(b.serviceDate);
@@ -306,17 +321,36 @@ export default function CartScreen({
       });
   }, [schedules, now]);
 
+  // 특별 일정(specific_date)이 2주 범위를 넘더라도 신청/인도자/조 편성 조회 범위에 자동 포함
+  const effectiveEndYmd = useMemo(() => {
+    let end = queryRange.endYmd;
+    for (const s of schedules) {
+      if (s.specific_date && s.specific_date > end) {
+        end = s.specific_date;
+      }
+    }
+    return end;
+  }, [schedules, queryRange.endYmd]);
+
   async function loadAll(retried = false) {
     try {
-      const [sc, locs, ps, apps, plans, extraPlans, conds, congConds] = await Promise.all([
+      const [sc, locs, ps, congConds] = await Promise.all([
         fetchCartSchedules(),
         fetchCartLocations(),
         fetchCartPublishers(),
-        fetchCartApplications(queryRange.startYmd, queryRange.endYmd),
-        fetchCartTeamPlans(queryRange.threeMonthsAgoYmd, queryRange.endYmd),
-        fetchCartExtraTeamPlans(queryRange.startYmd, queryRange.endYmd),
-        fetchCartSlotConductors(queryRange.startYmd, queryRange.endYmd),
         fetchConductors().catch(() => []),
+      ]);
+      let endYmd = queryRange.endYmd;
+      for (const s of sc) {
+        if (s.specific_date && s.specific_date > endYmd) {
+          endYmd = s.specific_date;
+        }
+      }
+      const [apps, plans, extraPlans, conds] = await Promise.all([
+        fetchCartApplications(queryRange.startYmd, endYmd),
+        fetchCartTeamPlans(queryRange.threeMonthsAgoYmd, endYmd),
+        fetchCartExtraTeamPlans(queryRange.startYmd, endYmd),
+        fetchCartSlotConductors(queryRange.startYmd, endYmd),
       ]);
       setSchedules(sc);
       setLocations(locs);
@@ -468,7 +502,12 @@ export default function CartScreen({
 
   async function handleApply() {
     if (!selectedSchedule || !selectedPubId) return;
-    const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, new Date());
+    const serviceDate =
+      selectedServiceDate ||
+      getUpcomingServiceDate(selectedSchedule, new Date()) ||
+      selectedSchedule.specific_date ||
+      "";
+    if (!serviceDate) return;
     const curNow = new Date();
     if (!canPlanTeams) {
       const win = checkApplicationWindow(serviceDate, selectedSchedule.start_time, curNow);
@@ -502,7 +541,7 @@ export default function CartScreen({
       localStorage.setItem("lastCartPublisherId", selectedPubId);
       const pubName = publishers.find((p) => p.id === selectedPubId)?.name ?? "";
       setMsg(`'${pubName}' 전도인 전시대 신청이 완료되었습니다.`);
-      const apps = await fetchCartApplications(queryRange.startYmd, queryRange.endYmd);
+      const apps = await fetchCartApplications(queryRange.startYmd, effectiveEndYmd);
       setApplications(apps);
     } catch (e) {
       setError(friendlyError(e));
@@ -512,7 +551,12 @@ export default function CartScreen({
 
   function requestCancel(app: CartApplication) {
     if (!selectedSchedule) return;
-    const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, new Date());
+    const serviceDate =
+      selectedServiceDate ||
+      getUpcomingServiceDate(selectedSchedule, new Date()) ||
+      selectedSchedule.specific_date ||
+      "";
+    if (!serviceDate) return;
     const curNow = new Date();
     if (!canPlanTeams) {
       const win = checkApplicationWindow(serviceDate, selectedSchedule.start_time, curNow);
@@ -548,7 +592,7 @@ export default function CartScreen({
       setMsg(
         `'${app.publisher_name}' 전도인의 신청이 취소되어 '신청 취소자' 명단으로 이동되었습니다. (사유: ${finalReason})`
       );
-      const apps = await fetchCartApplications(queryRange.startYmd, queryRange.endYmd);
+      const apps = await fetchCartApplications(queryRange.startYmd, effectiveEndYmd);
       setApplications(apps);
     } catch (e) {
       setError(friendlyError(e));
@@ -558,7 +602,12 @@ export default function CartScreen({
 
   function handleRestoreCancelled(app: CartApplication) {
     if (!selectedSchedule) return;
-    const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, new Date());
+    const serviceDate =
+      selectedServiceDate ||
+      getUpcomingServiceDate(selectedSchedule, new Date()) ||
+      selectedSchedule.specific_date ||
+      "";
+    if (!serviceDate) return;
     const curNow = new Date();
     if (!canPlanTeams) {
       const win = checkApplicationWindow(serviceDate, selectedSchedule.start_time, curNow);
@@ -576,7 +625,12 @@ export default function CartScreen({
   async function executeRestoreCancelled() {
     if (!selectedSchedule || !confirmRestoreApp) return;
     const app = confirmRestoreApp;
-    const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, new Date());
+    const serviceDate =
+      selectedServiceDate ||
+      getUpcomingServiceDate(selectedSchedule, new Date()) ||
+      selectedSchedule.specific_date ||
+      "";
+    if (!serviceDate) return;
     setConfirmRestoreApp(null);
     setBusy(true);
     setError("");
@@ -585,7 +639,7 @@ export default function CartScreen({
       await applyCartSlot(selectedSchedule.id, serviceDate, app.publisher_id);
       localStorage.setItem("lastCartPublisherId", app.publisher_id);
       setMsg(`'${app.publisher_name}' 전도인의 전시대 신청이 다시 복구되었습니다.`);
-      const apps = await fetchCartApplications(queryRange.startYmd, queryRange.endYmd);
+      const apps = await fetchCartApplications(queryRange.startYmd, effectiveEndYmd);
       setApplications(apps);
     } catch (e) {
       setError(friendlyError(e));
@@ -833,7 +887,13 @@ export default function CartScreen({
           }}
         >
           <div>
-            📌 일정: {fmtMonthDay(selectedServiceDate || getUpcomingServiceDate(selectedSchedule, now))}{" "}
+            📌 일정:{" "}
+            {fmtMonthDay(
+              selectedServiceDate ||
+                getUpcomingServiceDate(selectedSchedule, now) ||
+                selectedSchedule.specific_date ||
+                ""
+            )}{" "}
             {formatScheduleFullTitle(selectedSchedule)}
           </div>
           {confirmRestoreApp.cancel_reason && (
@@ -1060,7 +1120,11 @@ const SLOT_CANCEL_REASON_PRESETS = [
 
   // 2) 일정을 선택했을 때: 인도자 조 편성 화면('plan') 또는 전시대 신청 화면('apply')
   if (selectedSchedule) {
-    const serviceDate = selectedServiceDate || getUpcomingServiceDate(selectedSchedule, now);
+    const serviceDate =
+      selectedServiceDate ||
+      getUpcomingServiceDate(selectedSchedule, now) ||
+      selectedSchedule.specific_date ||
+      "";
     const allSlotApps = applications.filter(
       (a) => a.schedule_id === selectedSchedule.id && a.service_date === serviceDate
     );
@@ -1152,8 +1216,37 @@ const SLOT_CANCEL_REASON_PRESETS = [
         </div>
 
         <div className="card-box" style={{ padding: 14, borderColor: "var(--c-primary)" }}>
-          <div className="muted" style={{ fontSize: "var(--fs-small)", marginBottom: 2 }}>
-            {fmtMonthDay(serviceDate)} ({DAY_NAMES[selectedSchedule.day_of_week]})
+          <div
+            className="muted"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 6,
+              fontSize: "var(--fs-small)",
+              marginBottom: 4,
+            }}
+          >
+            <span>
+              {fmtMonthDay(serviceDate)} ({DAY_NAMES[selectedSchedule.day_of_week]})
+            </span>
+            {selectedSchedule.specific_date && (
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "2px 8px",
+                  borderRadius: 999,
+                  background: "#fef3c7",
+                  border: "1px solid #fcd34d",
+                  color: "#92400e",
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                📌 특별 일정
+              </span>
+            )}
           </div>
           <div style={{ fontWeight: 700, fontSize: "var(--fs-lg)", marginBottom: 6 }}>
             {formatScheduleFullTitle(selectedSchedule)}
@@ -1711,6 +1804,7 @@ const SLOT_CANCEL_REASON_PRESETS = [
           const formattedPlans = getFormattedPlansForSlot(s.id, serviceDate);
           const revealInfo = getTeamPlanRevealTime(serviceDate, s);
           const isPlanVisible = canPlanTeams || now.getTime() >= revealInfo.revealAt.getTime();
+          const isSpecialSchedule = Boolean(s.specific_date);
           // 전시대 계정에서 신청 비활성화(전날 이전 / 마감)이고, 조 편성 공개·긴급 취소가 아닌 카드는 약간 흐리게 표시
           const isDimmedForCart =
             !canPlanTeams &&
@@ -1725,15 +1819,27 @@ const SLOT_CANCEL_REASON_PRESETS = [
               style={{
                 padding: 14,
                 overflow: "hidden",
-                opacity: isDimmedForCart ? 0.52 : isBizClosure ? 0.68 : 1,
+                opacity: isDimmedForCart
+                  ? isSpecialSchedule && win.status === "before"
+                    ? 0.88
+                    : 0.52
+                  : isBizClosure
+                  ? 0.68
+                  : 1,
                 background: isUrgentCancelled
                   ? "#fef2f2"
+                  : isSpecialSchedule && !isBizClosure && (win.status === "before" || win.allowed)
+                  ? "#fffbeb"
                   : isBizClosure || isDimmedForCart
                   ? "#edf1f5"
                   : undefined,
                 borderColor: isUrgentCancelled
                   ? "#dc2626"
-                  : isBizClosure || isDimmedForCart
+                  : isBizClosure
+                  ? "#cbd5e1"
+                  : isSpecialSchedule && win.status === "before"
+                  ? "#fcd34d"
+                  : isDimmedForCart
                   ? "#cbd5e1"
                   : win.allowed || canPlanTeams
                   ? "var(--c-primary)"
@@ -1758,12 +1864,35 @@ const SLOT_CANCEL_REASON_PRESETS = [
                   <span
                     className="muted"
                     style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 6,
                       fontSize: "var(--fs-small)",
                       fontWeight: 600,
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {fmtMonthDay(serviceDate)} ({DAY_NAMES[s.day_of_week]})
+                    <span>
+                      {fmtMonthDay(serviceDate)} ({DAY_NAMES[s.day_of_week]})
+                    </span>
+                    {isSpecialSchedule && (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                          background: "#fef3c7",
+                          border: "1px solid #f59e0b",
+                          color: "#92400e",
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      >
+                        📌 특별 일정
+                      </span>
+                    )}
                   </span>
                   <div
                     style={{

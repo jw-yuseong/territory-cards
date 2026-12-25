@@ -147,6 +147,8 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
   // 일정 추가/수정 모달 상태
   const [editingSchedule, setEditingSchedule] = useState<CartSchedule | null>(null);
   const [isAddingSchedule, setIsAddingSchedule] = useState(false);
+  const [scheduleMode, setScheduleMode] = useState<"weekly" | "specific">("weekly");
+  const [specificDate, setSpecificDate] = useState<string>("");
   const [dayOfWeek, setDayOfWeek] = useState<number>(2);
   const [startTime, setStartTime] = useState<string>("18:00");
   const [endTime, setEndTime] = useState<string>("20:00");
@@ -241,8 +243,17 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
     reloadConductors(conductorMonth);
   }, [conductorMonth]);
 
+  function ymdToIsoDow(ymd: string): number {
+    const [y, m, d] = ymd.split("-").map(Number);
+    if (!y || !m || !d) return 1;
+    const jsDay = new Date(y, m - 1, d).getDay();
+    return jsDay === 0 ? 7 : jsDay;
+  }
+
   function openAddSchedule() {
     setEditingSchedule(null);
+    setScheduleMode("weekly");
+    setSpecificDate("");
     setDayOfWeek(2);
     setStartTime("18:00");
     setEndTime("20:00");
@@ -255,7 +266,15 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
 
   function openEditSchedule(s: CartSchedule) {
     setEditingSchedule(s);
-    setDayOfWeek(s.day_of_week);
+    if (s.specific_date) {
+      setScheduleMode("specific");
+      setSpecificDate(s.specific_date);
+      setDayOfWeek(ymdToIsoDow(s.specific_date));
+    } else {
+      setScheduleMode("weekly");
+      setSpecificDate("");
+      setDayOfWeek(s.day_of_week);
+    }
     setStartTime(s.start_time);
     setEndTime(s.end_time);
     setTimeLabel(s.time_label);
@@ -272,6 +291,10 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
   }
 
   async function saveSchedule() {
+    if (scheduleMode === "specific" && !specificDate) {
+      setError("특정 날짜를 선택해 주세요.");
+      return;
+    }
     if (!timeLabel.trim()) {
       setError("시간 표시 문구를 입력해 주세요.");
       return;
@@ -280,8 +303,10 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
     setError("");
     setMsg("");
     try {
+      const resolvedDow = scheduleMode === "specific" ? ymdToIsoDow(specificDate) : dayOfWeek;
       const payload = {
-        day_of_week: dayOfWeek,
+        day_of_week: resolvedDow,
+        specific_date: scheduleMode === "specific" ? specificDate : null,
         start_time: startTime,
         end_time: endTime,
         time_label: timeLabel.trim(),
@@ -486,7 +511,9 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
       const jsDay = new Date(year, month - 1, d).getDay();
       const dow = jsDay === 0 ? 7 : jsDay;
       const matching = schedules
-        .filter((s) => s.day_of_week === dow)
+        .filter((s) =>
+          s.specific_date ? s.specific_date === serviceDate : s.day_of_week === dow
+        )
         .sort((a, b) => a.start_time.localeCompare(b.start_time));
       for (const s of matching) {
         result.push({
@@ -809,9 +836,14 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
       const jsDay = new Date(yy, mm - 1, dd).getDay();
       const dow = jsDay === 0 ? 7 : jsDay;
 
-      const matchedSchedule = schedules.find(
-        (s) => s.day_of_week === dow && s.start_time.slice(0, 5) === startTimeNorm
-      );
+      const matchedSchedule =
+        schedules.find(
+          (s) => s.specific_date === serviceDate && s.start_time.slice(0, 5) === startTimeNorm
+        ) ??
+        schedules.find(
+          (s) =>
+            !s.specific_date && s.day_of_week === dow && s.start_time.slice(0, 5) === startTimeNorm
+        );
       if (!matchedSchedule) {
         unmatched.push(`${line} (일치하는 전시대 시간표 없음)`);
         continue;
@@ -906,6 +938,25 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
       ) : (
         schedules.map((s) => (
           <div key={s.id} className="card-box" style={{ padding: 12 }}>
+            {s.specific_date && (
+              <div style={{ marginBottom: 4 }}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "2px 8px",
+                    borderRadius: 999,
+                    background: "#fef3c7",
+                    border: "1px solid #f59e0b",
+                    color: "#92400e",
+                    fontSize: 11,
+                    fontWeight: 700,
+                  }}
+                >
+                  📌 특별 일정 ({s.specific_date} 하루만)
+                </span>
+              </div>
+            )}
             <div style={{ fontWeight: 700, fontSize: "var(--fs-base)", marginBottom: 4 }}>
               {formatScheduleFullTitle(s)}
             </div>
@@ -948,20 +999,66 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
             <h3>{editingSchedule ? "전시대 시간 변경" : "새 전시대 시간 추가"}</h3>
 
             <div className="field">
-              <label>요일 선택</label>
-              <div className="choice-grid">
-                {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    className={`choice-btn ${dayOfWeek === d ? "selected" : ""}`}
-                    onClick={() => setDayOfWeek(d)}
-                  >
-                    {DAY_NAMES[d]}
-                  </button>
-                ))}
+              <label>일정 유형</label>
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className={`choice-btn ${scheduleMode === "weekly" ? "selected" : ""}`}
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setScheduleMode("weekly");
+                    setSpecificDate("");
+                  }}
+                >
+                  매주 반복
+                </button>
+                <button
+                  type="button"
+                  className={`choice-btn ${scheduleMode === "specific" ? "selected" : ""}`}
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setScheduleMode("specific");
+                    if (!specificDate) {
+                      setSpecificDate(todayYmd);
+                      setDayOfWeek(ymdToIsoDow(todayYmd));
+                    }
+                  }}
+                >
+                  📌 특정 날짜 (하루만)
+                </button>
               </div>
             </div>
+
+            {scheduleMode === "specific" ? (
+              <div className="field">
+                <label>진행 날짜 선택 (해당 날짜 하루만 표시 후 자동 종료)</label>
+                <input
+                  type="date"
+                  value={specificDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSpecificDate(val);
+                    if (val) setDayOfWeek(ymdToIsoDow(val));
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="field">
+                <label>요일 선택</label>
+                <div className="choice-grid">
+                  {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`choice-btn ${dayOfWeek === d ? "selected" : ""}`}
+                      onClick={() => setDayOfWeek(d)}
+                    >
+                      {DAY_NAMES[d]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="row" style={{ marginBottom: 12 }}>
               <div className="field" style={{ flex: 1, marginBottom: 0 }}>
@@ -1015,6 +1112,7 @@ export default function CartAdmin({ onBack }: { onBack?: () => void }) {
             <div className="notice" style={{ fontSize: "var(--fs-small)" }}>
               미리보기:{" "}
               <b>
+                {scheduleMode === "specific" && specificDate ? `[📌 특별 일정 ${specificDate}] ` : ""}
                 {DAY_NAMES[dayOfWeek]} {timeLabel}
                 {meetingNote.trim() ? `(${meetingNote.trim()})` : ""}
               </b>

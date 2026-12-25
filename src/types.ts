@@ -183,6 +183,7 @@ export function getCardMaxDoneRound(
 export interface CartSchedule {
   id: string;
   day_of_week: number; // 1=월, 2=화, 3=수, 4=목, 5=금, 6=토, 7=일
+  specific_date?: string | null; // 'YYYY-MM-DD' (값이 있으면 해당 날짜 하루만 진행하는 특별 일정, null이면 매주 반복)
   start_time: string; // '18:00'
   end_time: string; // '20:00'
   time_label: string; // '오후 6시~8시'
